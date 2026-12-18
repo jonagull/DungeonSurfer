@@ -8,6 +8,8 @@ extends CanvasLayer
 ## was added.
 
 var course: SurfCourse
+## main.gd, for switching arcade/story. Untyped so tests can build a menu alone.
+var main: Node
 
 var _maps: VBoxContainer
 var _settings: VBoxContainer
@@ -51,6 +53,14 @@ func _play(index: int) -> void:
 	close()
 
 
+## Endless, in arcade (score + clock) or story (chill: no score, no clock).
+func _play_endless(arcade: bool) -> void:
+	course.build_map(course.index_of("Endless"))
+	if main != null:
+		main.set_arcade(arcade)
+	close()
+
+
 func _build() -> void:
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.55)
@@ -74,9 +84,18 @@ func _build() -> void:
 	title.add_theme_font_size_override("font_size", 28)
 	box.add_child(title)
 
+	var hint := Label.new()
+	hint.text = "surf, shoot goblins, stay fast -- fall and you start over"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.modulate.a = 0.6
+	box.add_child(hint)
+
+	var play := _add_button(box, "PLAY  --  Arcade", _play_endless.bind(true))
+	play.add_theme_font_size_override("font_size", 22)
+	play.custom_minimum_size.y = 48
+	_add_button(box, "Chill Surf  --  endless, no score", _play_endless.bind(false))
 	_add_button(box, "Lobby", _play.bind(course.index_of("Lobby")))
 	_add_button(box, "Quickplay", _play.bind(course.index_of("Castle Approach")))
-	_add_button(box, "Endless", _play.bind(course.index_of("Endless")))
 
 	# Maps and Settings fold out in place rather than swapping pages -- less
 	# state, and you can see the whole menu at once.
@@ -96,6 +115,16 @@ func _build() -> void:
 	vol.value_changed.connect(func(v: float) -> void:
 		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.0001))))
 	_settings.add_child(vol)
+
+	var controls := Label.new()
+	controls.text = ("WASD move   MOUSE look   SPACE jump\n"
+		+ "LMB fireball   SHIFT air-dash   R checkpoint   T restart\n"
+		+ "Surf: hold ONE strafe key (A or D) and turn the mouse the same way.\n"
+		+ "Never hold W in the air.")
+	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	controls.modulate.a = 0.6
+	controls.add_theme_font_size_override("font_size", 13)
+	box.add_child(controls)
 
 	_add_button(box, "Quit", get_tree().quit)
 

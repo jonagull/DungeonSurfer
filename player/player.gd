@@ -32,7 +32,7 @@ signal fell
 @export_group("Air / Surf")
 ## Source sv_airaccelerate. Surf servers run 100-150; CS:GO deathmatch is 12.
 ## Higher = more forgiving, you gain speed with sloppier mouse movement.
-@export var air_accel := 100.0
+@export var air_accel := 150.0
 ## THE surf number. Source air_speed_cap = 30 u/s. Lower it and strafing gives
 ## less per-tick gain; raise it and you accelerate absurdly fast.
 @export var air_cap := 0.8
@@ -42,6 +42,19 @@ signal fell
 @export var jump_force := 7.6
 ## Hold space to keep hopping (classic bhop). Feels better than tapping.
 @export var auto_bhop := true
+
+@export_group("Speed limits")
+## Above this horizontal speed (m/s), air drag eats a share of the excess.
+## Gravity alone settles a little above it; going much faster takes real
+## strafing. This is what makes speed build over a run instead of in seconds.
+@export var soft_speed := 24.0
+## Share of the excess over soft_speed lost per second.
+@export var soft_drag := 0.6
+## Hard ceiling on horizontal speed, like Source's sv_maxvelocity. Turning
+## radius grows with speed squared (r = v^2 / lateral accel), so without a
+## ceiling there is always a speed at which you can no longer steer into the
+## next ramp. 40 m/s is ~1600 u/s and keeps the tightest turn near 17 m.
+@export var max_velocity := 40.0
 
 @export_group("Air dash")
 ## Shift in the air. Rather than *adding* speed, it brings your speed along the
@@ -95,6 +108,8 @@ signal fell
 ## you hundreds of metres below where you entered it -- a depth test would fire
 ## mid-ride. Any real gap is crossed in well under a second.
 @export var fall_timeout := 2.5
+## Backstop on levels with a known bottom, which catch falls by height instead.
+@export var tracked_fall_timeout := 10.0
 
 var course: Node = null
 
@@ -115,6 +130,7 @@ var _coins := 0
 var _kills := 0
 var _run_start_z := 0.0
 var _distance := 0.0
+var _off_floor_time := 0.0
 
 @onready var _cam_pivot: Node3D = $CamPivot
 @onready var _spring: SpringArm3D = $CamPivot/SpringArm3D
@@ -179,6 +195,7 @@ func _physics_process(delta: float) -> void:
 		)
 		if jump_pressed:
 			velocity.y = jump_force
+			DustPuff.spawn(self, global_position, 0.8)
 	else:
 		# No friction in the air. This is why speed is preserved across gaps.
 		_accelerate(wish_dir, air_cap, air_accel, delta)
@@ -186,8 +203,15 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("sprint"):
 			_try_dash(wish_dir)
 
+	var was_on_floor := is_on_floor()
 	move_and_slide()
 	_clip_velocity_to_surfaces()
+	_limit_speed(delta)
+	# Landing puff, only after real air time (surfing counts as air here), so
+	# walking over a bump does not puff.
+	if is_on_floor() and not was_on_floor and _off_floor_time > 0.35:
+		DustPuff.spawn(self, global_position, 1.4)
+	_off_floor_time = 0.0 if is_on_floor() else _off_floor_time + delta
 
 	_distance = maxf(_distance, global_position.z - _run_start_z)
 	_update_progress()
@@ -208,8 +232,15 @@ func _physics_process(delta: float) -> void:
 		_dash_ready = true
 	else:
 		_air_time += delta
-		if _air_time > fall_timeout:
+	# A level that knows where its bottom is (Endless) respawns you as soon as
+	# you drop below it, and never mid-flight. Hand-built levels have no
+	# bottom, so they use the air timer.
+	var bottom: float = course.kill_height(global_position.z) if course != null else -INF
+	if bottom > -INF:
+		if global_position.y < bottom or _air_time > tracked_fall_timeout:
 			fell.emit()
+	elif _air_time > fall_timeout:
+		fell.emit()
 
 
 ## Shift in the air. Dashes along your movement input, or straight ahead if you
@@ -231,6 +262,7 @@ func _try_dash(wish_dir: Vector3) -> void:
 	_dash_ready = false
 	_dash_timer = dash_cooldown
 	_dash_fx = 1.0
+	DustPuff.spawn(self, global_position + Vector3(0.0, 0.6, 0.0), 0.9, Color(0.9, 0.93, 1.0))
 
 
 ## Redirect velocity along every surface we touched this tick.
@@ -255,6 +287,22 @@ func _clip_velocity_to_surfaces() -> void:
 			_surface_normal = normal
 		if velocity.dot(normal) < 0.0:
 			velocity = velocity.slide(normal)
+
+
+## Soft drag above soft_speed, then a hard cap at max_velocity. Horizontal only:
+## falling speed is left alone, and the cap runs after the ramp clip so speed
+## converted from a fall onto a ramp is capped too. Direction is kept, so you
+## never lose steering, only pace.
+func _limit_speed(delta: float) -> void:
+	var flat := Vector2(velocity.x, velocity.z)
+	var speed := flat.length()
+	if speed <= soft_speed:
+		return
+	var target := speed - (speed - soft_speed) * (1.0 - exp(-soft_drag * delta))
+	target = minf(target, max_velocity)
+	flat *= target / speed
+	velocity.x = flat.x
+	velocity.z = flat.y
 
 
 ## Quake's classic accelerate(). Only closes the gap between your current speed
@@ -389,6 +437,7 @@ func get_surface_normal() -> Vector3:
 ## you are actually pointing at, then throw from the wizard toward that point.
 ## Correct in both views, and the fireball comes out of the mage.
 func _shoot_fireball() -> void:
+	Sfx.play(self, "fireball", 0.0, randf_range(0.92, 1.08))
 	_fire_timer = fireball_cooldown
 
 	var cam := _camera.global_position
@@ -433,6 +482,8 @@ func take_hit(fraction: float) -> void:
 	velocity.x *= 1.0 - fraction
 	velocity.z *= 1.0 - fraction
 	_hit_fx = 1.0
+	flow().on_hit()
+	Sfx.play(self, "hit")
 
 
 ## Gold multiplier at the current speed, 1 upward.
@@ -456,6 +507,11 @@ func collect_coin(value: int) -> void:
 
 func add_kill() -> void:
 	_kills += 1
+	flow().on_kill()
+
+
+func flow() -> Flow:
+	return $Flow
 
 
 func get_coins() -> int:
@@ -473,6 +529,7 @@ func reset_score() -> void:
 	_kills = 0
 	_distance = 0.0
 	_run_start_z = global_position.z
+	flow().reset()
 
 
 ## 0 just after firing, 1 when the next fireball is ready. Drives the crosshair.

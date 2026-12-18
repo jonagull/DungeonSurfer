@@ -39,6 +39,22 @@ func _ready() -> void:
 	build_map(start_level)
 
 
+## Below this height at z the player has fallen off. -INF when the level does
+## not define one, and the player falls back to its air timer.
+func kill_height(z: float) -> float:
+	if _level != null and _level.has_method("kill_height"):
+		return _level.kill_height(z)
+	return -INF
+
+
+## 0 at the top of the level, 1 deep underground. Levels that do not descend
+## (everything hand-built so far) stay at 0.
+func depth_at(y: float) -> float:
+	if _level != null and _level.has_method("depth_at"):
+		return _level.depth_at(y)
+	return 0.0
+
+
 func level_count() -> int:
 	return levels.size()
 

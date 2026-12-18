@@ -17,6 +17,13 @@ extends Node3D
 @export var knee_bend := 62.0
 ## Shoulder twist against the legs. Most of what makes a run read as running.
 @export var torso_twist := 13.0
+## Scales every riding/airborne pose. Lower is calmer: small poses with springy
+## follow-through read as more skilled than big ones.
+@export_range(0.0, 1.5, 0.05) var ride_intensity := 0.6
+## Carve roll spring. Low damping overshoots a little when you switch strafe,
+## which is what makes the switch feel like weight shifting rather than a lerp.
+@export var roll_stiffness := 70.0
+@export var roll_damping := 10.0
 
 @onready var _body: Node3D = $Body
 @onready var _torso: Node3D = $Body/Torso
@@ -46,11 +53,23 @@ var _was_grounded := true
 var _strafe := 0.0
 var _moving := false
 var _squash := 0.0
+## Carve roll as a spring, in radians, and its velocity.
+var _roll := 0.0
+var _roll_vel := 0.0
+## Smoothed acceleration along travel (m/s^2): lean back when you bleed speed,
+## forward when you gain it.
+var _accel := 0.0
+var _prev_speed := 0.0
 
 
 ## Called every physics tick by the player.
 func set_state(speed: float, surfing: bool, grounded: bool, strafe: float,
 		moving: bool = false) -> void:
+	var dt := get_physics_process_delta_time()
+	if dt > 0.0:
+		var raw := clampf((speed - _prev_speed) / dt, -60.0, 60.0)
+		_accel = lerpf(_accel, raw, 1.0 - exp(-6.0 * dt))
+	_prev_speed = speed
 	_speed = speed
 	_surfing = surfing
 	# Squash on touchdown. A landing with no compression reads as teleporting
@@ -96,11 +115,18 @@ func _process(delta: float) -> void:
 	_body.scale = _body.scale.lerp(
 		Vector3(1.0 + _squash * 0.09, 1.0 - _squash * 0.13, 1.0 + _squash * 0.09), k)
 
-	# Roll into the carve, on top of the tilt the player applies to the whole
-	# model, and lean forward harder the faster we are going.
-	_body.rotation.z = lerpf(_body.rotation.z, deg_to_rad(-9.0 * _strafe), k)
+	# Roll into the carve on a spring, on top of the tilt the player applies to
+	# the whole model. The slight overshoot on a strafe switch is the weight
+	# transfer.
+	var roll_target := deg_to_rad(-7.0 * _strafe)
+	_roll_vel += ((roll_target - _roll) * roll_stiffness - _roll_vel * roll_damping) * delta
+	_roll += _roll_vel * delta
+	_body.rotation.z = _roll
+	# Lean forward with speed, plus a little more while gaining it and back
+	# while bleeding it -- so a good carve and a bad one look different.
+	var surge := deg_to_rad(clampf(_accel * 0.25, -6.0, 5.0)) * (0.0 if running else 1.0)
 	var pitch := deg_to_rad(24.0 * clampf(_speed / 11.5, 0.0, 1.0)) if running \
-		else deg_to_rad(13.0 * t)
+		else deg_to_rad(9.0 * t) + surge
 	_body.rotation.x = lerpf(_body.rotation.x, pitch, k)
 
 
@@ -141,28 +167,33 @@ func _run(delta: float, k: float) -> void:
 ## Riding, or simply airborne: legs braced apart, arms out for balance. A
 ## jogging motion while pinned to a ramp face looks absurd.
 func _ride(t: float, k: float) -> void:
-	var brace := deg_to_rad(lerpf(5.0, 20.0, t))
+	var i := ride_intensity
+	var brace := deg_to_rad(lerpf(5.0, 20.0, t) * i)
 	_leg_l.rotation.x = lerpf(_leg_l.rotation.x, brace, k)
 	_leg_r.rotation.x = lerpf(_leg_r.rotation.x, -brace * 0.55, k)
 	_leg_l.rotation.z = lerpf(_leg_l.rotation.z, -brace * 0.9, k)
 	_leg_r.rotation.z = lerpf(_leg_r.rotation.z, brace * 0.9, k)
-	_knee_l.rotation.x = lerpf(_knee_l.rotation.x, -deg_to_rad(18.0 + 24.0 * t), k)
-	_knee_r.rotation.x = lerpf(_knee_r.rotation.x, -deg_to_rad(26.0 + 30.0 * t), k)
+	# Knees soak up more the harder we are being pushed into the ramp.
+	_knee_l.rotation.x = lerpf(_knee_l.rotation.x, -deg_to_rad(16.0 + 22.0 * t), k)
+	_knee_r.rotation.x = lerpf(_knee_r.rotation.x, -deg_to_rad(22.0 + 26.0 * t), k)
 
-	var spread := lerpf(8.0, 68.0, t) if _surfing else lerpf(8.0, 28.0, t)
+	# Arms stay close; only the trailing one opens up for balance.
+	var spread := (lerpf(8.0, 52.0, t) if _surfing else lerpf(6.0, 18.0, t)) * i
 	# The trailing arm reaches wider than the leading one, which is what a
 	# person balancing actually does.
 	_arm_r.rotation.z = lerpf(_arm_r.rotation.z, deg_to_rad(spread * (1.0 + 0.3 * _strafe)), k)
 	_arm_l.rotation.z = lerpf(_arm_l.rotation.z, -deg_to_rad(spread * (1.0 - 0.3 * _strafe)), k)
-	_arm_r.rotation.x = lerpf(_arm_r.rotation.x, sin(_phase) * deg_to_rad(3.0 + 6.0 * t), k)
-	_arm_l.rotation.x = lerpf(_arm_l.rotation.x, -sin(_phase) * deg_to_rad(3.0 + 6.0 * t), k)
+	_arm_r.rotation.x = lerpf(_arm_r.rotation.x, sin(_phase) * deg_to_rad((2.0 + 3.0 * t) * i), k)
+	_arm_l.rotation.x = lerpf(_arm_l.rotation.x, -sin(_phase) * deg_to_rad((2.0 + 3.0 * t) * i), k)
 	_elbow_l.rotation.x = lerpf(_elbow_l.rotation.x, deg_to_rad(-18.0), k)
 	_elbow_r.rotation.x = lerpf(_elbow_r.rotation.x, deg_to_rad(-12.0), k)
 
 	# Staff swung back out of the way as the ride gets faster.
-	_staff.rotation.x = lerpf(_staff.rotation.x, deg_to_rad(lerpf(-10.0, -78.0, t)), k)
+	# Staff tucked back along the forearm as the ride speeds up, held like a
+	# blade rather than flung out behind.
+	_staff.rotation.x = lerpf(_staff.rotation.x, deg_to_rad(lerpf(-10.0, -55.0, t)), k)
 
-	_torso.rotation.y = lerpf(_torso.rotation.y, deg_to_rad(-14.0 * _strafe), k)
+	_torso.rotation.y = lerpf(_torso.rotation.y, deg_to_rad(-10.0 * _strafe), k)
 	# Head stays pointed down the line rather than following the shoulders.
 	_head.rotation.y = lerpf(_head.rotation.y, deg_to_rad(7.0 * _strafe), k)
 	_head.rotation.x = lerpf(_head.rotation.x, deg_to_rad(-6.0 * t), k)
@@ -170,13 +201,16 @@ func _ride(t: float, k: float) -> void:
 
 ## Cloak and hat trail behind everything else. Both are two-segment, so they
 ## bend into a curve instead of swinging as one rigid slab.
-func _cloak_and_hat(t: float, k: float) -> void:
-	var stream := -deg_to_rad(lerpf(7.0, 86.0, t))
-	var flap := sin(_phase) * deg_to_rad(3.0 + 9.0 * t)
+func _cloak_and_hat(t: float, _k: float) -> void:
+	# Cloth follows on a slower clock than the limbs, so it trails every move
+	# instead of snapping with it.
+	var k := 1.0 - exp(-5.0 * get_process_delta_time())
+	var stream := -deg_to_rad(lerpf(7.0, 70.0, t))
+	var flap := sin(_phase) * deg_to_rad(2.0 + 5.0 * t)
 	_cloak.rotation.x = lerpf(_cloak.rotation.x, stream + flap, k)
 	# The lower panel lags the upper one, which is what makes it ripple.
 	_cloak_low.rotation.x = lerpf(_cloak_low.rotation.x,
-		stream * 0.45 + sin(_phase - 0.9) * deg_to_rad(5.0 + 13.0 * t), k)
+		stream * 0.45 + sin(_phase - 0.9) * deg_to_rad(3.0 + 8.0 * t), k)
 	_cloak.rotation.z = lerpf(_cloak.rotation.z, deg_to_rad(-13.0 * _strafe), k)
 
 	_hat.rotation.x = lerpf(_hat.rotation.x,

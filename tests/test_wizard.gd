@@ -97,5 +97,5 @@ func _check_ride_pose_differs() -> void:
 	print("  riding: cloak streamed to %.0f deg, trailing arm out %.0f deg" % [cloak, arm_r])
 	if cloak > -40.0:
 		_failures.append("cloak does not stream back at speed (%.0f deg)" % cloak)
-	if arm_r < 30.0:
+	if arm_r < 20.0:
 		_failures.append("arms do not spread while surfing (%.0f deg)" % arm_r)

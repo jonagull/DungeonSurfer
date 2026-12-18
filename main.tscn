@@ -1,4 +1,4 @@
-[gd_scene load_steps=6 format=3 uid="uid://cpbsp4w4bs0xk"]
+[gd_scene load_steps=6 format=3 uid="uid://ch5g7n6yl38fe"]
 
 [ext_resource type="Script" uid="uid://ohbtx0rm45mt" path="res://main.gd" id="1_main"]
 [ext_resource type="Environment" uid="uid://w8jwn0mlx83b" path="res://world/sky.tres" id="2_sky"]

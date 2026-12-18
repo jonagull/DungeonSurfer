@@ -1,5 +1,6 @@
 extends Node
-# Story mode must respawn you; arcade mode must end the run. The difference is
+# Story mode must respawn you; arcade must end the run (on the clock, or on a
+# fall when fall_ends_run is set). The difference is
 # the whole reason distance is a score at all, and both paths go through the
 # same signal, so it is easy to break one while the other keeps working.
 
@@ -49,17 +50,55 @@ func _check_story_respawns() -> void:
 
 
 func _check_arcade_ends() -> void:
+	# Clock arcade: a fall respawns you and wipes flow; the run goes on.
 	_main._arcade = true
+	_main.fall_ends_run = false
 	_main._start_run()
 	await get_tree().physics_frame
+	_player.flow().flow = 4.0
 	_player.global_position = Vector3(0, -6000, 0)
 	for tick in 600:
 		await get_tree().physics_frame
+		if _player.global_position.y > -1000.0:
+			break
+	print("  arcade (clock): run still going after a fall: %s   flow reset: %s" % [
+		str(_main._running), str(_player.flow().flow < 1.5)])
+	if not _main._running:
+		_failures.append("clock arcade ended the run on a fall")
+	if _player.flow().flow >= 1.5:
+		_failures.append("a fall did not reset flow")
+
+	# The clock ends the run.
+	_main._run_time = _main.arcade_run_seconds - 0.01
+	for frame in 10:
+		await get_tree().process_frame
 		if not _main._running:
 			break
-	print("  arcade: run ended on the fall: %s" % str(not _main._running))
+	print("  arcade (clock): run ended on time: %s" % str(not _main._running))
 	if _main._running:
-		_failures.append("arcade mode did not end the run on a fall")
+		_failures.append("arcade clock did not end the run")
+
+	# Default rule: a fall ends the run and restarts you on the start platform.
+	_main.fall_ends_run = true
+	_main._start_run()
+	await get_tree().physics_frame
+	var start := _player.global_position
+	_player.flow().score = 500
+	_main._run_time = 30.0
+	_player.global_position = Vector3(0, -6000, 0)
+	for tick in 600:
+		await get_tree().physics_frame
+		if _player.global_position.y > -1000.0:
+			break
+	var restarted: bool = _main._running and _main._run_time < 5.0 \
+		and _player.global_position.distance_to(start) < 5.0 and _player.flow().score == 0
+	print("  arcade (fall_ends_run): fall restarted the run on the start platform: %s" % str(restarted))
+	if not restarted:
+		_failures.append("arcade fall did not restart the run from the start")
+	var best: int = _main._best_score.get(_main._key(), 0)
+	if best != 500:
+		_failures.append("the fallen run's score (500) was not recorded as best (%d)" % best)
+	_main.fall_ends_run = true
 
 
 func _check_distance() -> void:

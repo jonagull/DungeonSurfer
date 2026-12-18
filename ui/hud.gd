@@ -24,12 +24,17 @@ var _finish_label: Label
 var _hit_flash: ColorRect
 var _score_label: Label
 var _mult_label: Label
+var _arcade_score: Label
+var _arcade_best: Label
+var _flow_label: Label
+var _popup_label: Label
+var _popup_tween: Tween
 
 
 func _ready() -> void:
 	var help := _label(16, Color(1, 1, 1, 0.55))
 	help.position = Vector2(24, 20)
-	help.text = "WASD move   SHIFT sprint / air-dash   LMB fireball   RMB zoom   MOUSE look   SPACE jump/bhop   V view   M map   R checkpoint   T restart   ESC cursor"
+	help.text = "ESC  menu / controls"
 
 	_map_label = _label(20, Color(1, 1, 1, 0.7))
 	_map_label.position = Vector2(24, 46)
@@ -91,6 +96,32 @@ func _ready() -> void:
 	_mult_label.size = Vector2(380, 30)
 	_mult_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
+	# Arcade only: kill score, flow multiplier, and the per-kill popup.
+	_arcade_score = _label(34, Color(1.0, 0.9, 0.55))
+	_arcade_score.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_arcade_score.position = Vector2(-200, 56)
+	_arcade_score.size = Vector2(400, 42)
+	_arcade_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	_arcade_best = _label(18, Color(1.0, 0.9, 0.55, 0.6))
+	_arcade_best.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_arcade_best.position = Vector2(-200, 98)
+	_arcade_best.size = Vector2(400, 24)
+	_arcade_best.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	_flow_label = _label(64, Color.WHITE)
+	_flow_label.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_flow_label.position = Vector2(-260, -40)
+	_flow_label.size = Vector2(220, 80)
+	_flow_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+	_popup_label = _label(40, Color(1.0, 0.8, 0.35))
+	_popup_label.set_anchors_preset(Control.PRESET_CENTER)
+	_popup_label.position = Vector2(30, -80)
+	_popup_label.size = Vector2(260, 50)
+	_popup_label.modulate.a = 0.0
+	hide_score()
+
 	_best_label = _label(18, Color(1, 1, 1, 0.45))
 	_best_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_best_label.position = Vector2(-260, 20)
@@ -104,7 +135,11 @@ func _label(size: int, color: Color) -> Label:
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
 	l.add_theme_constant_override("shadow_offset_y", 2)
-	add_child(l)
+	# Deferred: callers set anchors and position *after* this returns. Outside
+	# the tree, position is stored as an offset from the anchor (what we want);
+	# inside it, it is read as an absolute screen spot, and a centre-bottom
+	# label at y=-84 lands off the top of the screen.
+	add_child.call_deferred(l)
 	return l
 
 
@@ -159,7 +194,7 @@ func set_run(run_time: float, running: bool, best_time: float, arcade: bool) -> 
 
 func show_finish(title: String, run_time: float, is_record: bool, summary: String,
 		arcade: bool) -> void:
-	_finish_label.text = "%s\n\n%s%s\n%s\n\nT to run again    M for next map" % [
+	_finish_label.text = "%s\n\n%s%s\n%s\n\nT to run again    ESC for menu" % [
 		title,
 		format_time(run_time),
 		"   NEW BEST" if is_record else "",
@@ -173,3 +208,61 @@ func show_finish(title: String, run_time: float, is_record: bool, summary: Strin
 
 func clear_finish() -> void:
 	_finish_label.visible = false
+
+
+## Arcade HUD. `popup` is the points from a kill this frame, 0 if none.
+## `time_left` < 0 means no clock (fall-ends-run mode). `best` is the saved
+## high score for this level, 0 if none yet.
+func set_score(score: int, flow: float, popup: int, time_left: float, running: bool,
+		best: int = 0) -> void:
+	_arcade_score.visible = true
+	_flow_label.visible = true
+	_arcade_score.text = "%d" % score
+	# Beating it shows as you play, not only on the end screen.
+	_arcade_best.visible = best > 0
+	_arcade_best.text = ("NEW BEST" if score > best else "BEST  %d" % best)
+	_flow_label.text = "x%.1f" % flow
+	var t := clampf((flow - 1.0) / 7.0, 0.0, 1.0)
+	_flow_label.add_theme_color_override("font_color",
+		Color.WHITE.lerp(Color(1.0, 0.5, 0.15), t))
+	_flow_label.add_theme_font_size_override("font_size", 52 + int(28 * t))
+	if time_left >= 0.0 and running:
+		_time_label.text = format_time(maxf(time_left, 0.0)) + "     ARCADE"
+		_time_label.add_theme_color_override("font_color",
+			Color(1.0, 0.45, 0.35) if time_left < 15.0 else Color(1, 1, 1, 0.85))
+	if popup > 0:
+		_show_popup(popup)
+
+
+func hide_score() -> void:
+	_arcade_score.visible = false
+	_arcade_best.visible = false
+	_flow_label.visible = false
+
+
+func _show_popup(points: int) -> void:
+	_popup_label.text = "+%d" % points
+	# Bigger kills get bigger text, so a fast kill reads as one at a glance.
+	_popup_label.add_theme_font_size_override("font_size", clampi(30 + points / 40, 30, 90))
+	_popup_label.modulate.a = 1.0
+	# Offsets, not position: they stay relative to the centre anchor.
+	_popup_label.offset_top = -80.0
+	_popup_label.offset_bottom = -30.0
+	if _popup_tween != null:
+		_popup_tween.kill()
+	_popup_tween = create_tween().set_parallel(true)
+	_popup_tween.tween_property(_popup_label, "modulate:a", 0.0, 0.6).set_ease(Tween.EASE_IN)
+	_popup_tween.tween_property(_popup_label, "offset_top", -130.0, 0.6)
+	_popup_tween.tween_property(_popup_label, "offset_bottom", -80.0, 0.6)
+
+
+func get_finish_text() -> String:
+	return _finish_label.text if _finish_label.visible else ""
+
+
+## Show a finish screen's text again, e.g. over a run that already restarted.
+func show_text(text: String, fell: bool) -> void:
+	_finish_label.text = text.replace("T to run again    ESC for menu", "go again!")
+	_finish_label.add_theme_color_override("font_color",
+		Color(1.0, 0.55, 0.45) if fell else Color(1.0, 0.86, 0.5))
+	_finish_label.visible = true
