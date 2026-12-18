@@ -110,10 +110,6 @@ var _dash_timer := 0.0
 var _dash_fx := 0.0
 var _fire_timer := 0.0
 var _zooming := false
-## Tracked ourselves rather than read back from Input.mouse_mode: the display
-## server does not always grant capture (headless, some window managers), and
-## gating the attack on it then silently disables shooting altogether.
-var _mouse_free := false
 var _hit_fx := 0.0
 var _coins := 0
 var _kills := 0
@@ -158,14 +154,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		rotate_y(-event.relative.x * sens)
 		_pitch = clampf(_pitch - event.relative.y * sens, -1.55, 1.55)
 		_cam_pivot.rotation.x = _pitch
-	elif event.is_action_pressed("ui_cancel"):
-		_mouse_free = true
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif event is InputEventMouseButton and event.pressed and _mouse_free:
-		# Only recapture. Otherwise the click that grabs the cursor back would
-		# also throw a fireball.
-		_mouse_free = false
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event.is_action_pressed("toggle_view"):
 		_set_third_person(not _third_person)
 	elif event.is_action_pressed("respawn"):
@@ -210,7 +198,7 @@ func _physics_process(delta: float) -> void:
 
 	_zooming = Input.is_action_pressed("zoom")
 	_fire_timer = maxf(_fire_timer - delta, 0.0)
-	if Input.is_action_pressed("attack") and _fire_timer <= 0.0 and not _mouse_free:
+	if Input.is_action_pressed("attack") and _fire_timer <= 0.0:
 		_shoot_fireball()
 	_dash_timer = maxf(_dash_timer - delta, 0.0)
 	_dash_fx = maxf(_dash_fx - delta * 2.5, 0.0)

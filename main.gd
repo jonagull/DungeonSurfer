@@ -35,6 +35,10 @@ func _ready() -> void:
 	# fresh run.
 	_course.level_changed.connect(_start_run)
 	_player.fell.connect(_on_player_fell)
+	var menu := preload("res://ui/menu.gd").new()
+	menu.name = "Menu"
+	menu.course = _course
+	add_child(menu)
 	# Course built its checkpoints during its own _ready, so this is safe here.
 	_start_run()
 
@@ -52,6 +56,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _start_run() -> void:
+	# The endless track frees what is behind you, so a fresh run rebuilds it.
+	for level in _course.get_children():
+		if level.has_method("restart"):
+			level.restart()
 	_player.respawn(0)
 	_player.reset_score()
 	_run_time = 0.0

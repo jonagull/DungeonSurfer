@@ -30,7 +30,7 @@ nothing.
 Controls: **WASD** move · **shift** sprint on foot, air-dash in the air ·
 **mouse** look · **LMB** fireball · **RMB** zoom · **E** talk · **G** story/arcade · **L** lobby · **space** jump (hold to bunnyhop) ·
 **V** first/third person · **M** next map · **R** last checkpoint · **T** restart
-· **esc** cursor
+· **esc** menu (pause, map select, volume, quit)
 
 To surf: walk off the start platform onto the ramp, then hold *one* strafe key
 and sweep the mouse smoothly in that same direction. Never press W in the air --
@@ -57,7 +57,7 @@ runtime.
 
     ./run.sh edit
 
-then open `levels/01_castle_approach.tscn`. Drag the pieces with the gizmo,
+then open `levels/castle_approach.tscn`. Drag the pieces with the gizmo,
 change their properties in the Inspector, save. To add a piece, drag a scene
 from `blocks/` in the FileSystem dock straight into the viewport.
 
@@ -201,6 +201,16 @@ velocity and drift outward all the way to the wall, so a long run-out lets even
 a good line wander into stone. The opening runs from the pad floor upward, so a
 rider who fell short can walk in.
 
+## Endless
+
+`levels/endless.tscn` (menu → **Endless**) is the one level built at runtime,
+by `course/endless.gd`: ramps, pads and goblins laid out from a seed while you
+ride, following the rules in `LEVELS.md`, getting harder over the first ~40
+pieces. **T** replays the same seed; loading it again rolls a new one (shown in
+the HUD). Play it in arcade mode (**G**) so a fall ends the run and the score
+counts. `test_endless` checks same-seed determinism, streaming, and that every
+generated checkpoint catches a falling player across three seeds.
+
 ## Third person and the wizard
 
 **V** toggles; third person is the default. The player tilts the whole model
@@ -283,4 +293,3 @@ the mouse, and it narrows as 1/v. That is why surf gets harder the faster you go
 Wizard is primitives (`player/wizard.gd`), swap freely -- the collider is a
 plain capsule and nothing depends on the art. No sound, no goal state, no
 castle.
-# DungeonSurfer

@@ -101,7 +101,8 @@ func _instantiate(scene: PackedScene) -> void:
 	add_child(instance)
 	if instance is SurfLevel:
 		_level = instance
-		checkpoints = _level.checkpoints.duplicate()
+		# Shared, not copied: the endless level keeps appending as it builds.
+		checkpoints = _level.checkpoints
 		if not Engine.is_editor_hint():
 			_level.reached_goal.connect(func() -> void: reached_goal.emit())
 	else:
