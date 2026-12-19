@@ -27,6 +27,8 @@ const DEEP := {
 }
 
 @export var lightning_every := Vector2(7.0, 15.0)
+## Rain particles and rain sound. Toggled from the Esc menu. Lightning stays.
+var rain_enabled := true
 
 var player: SurfPlayer
 var course: SurfCourse
@@ -109,8 +111,9 @@ func _process(delta: float) -> void:
 	_rain.global_position = player.global_position + Vector3(0.0, 28.0, 0.0) \
 		+ Vector3(player.velocity.x, 0.0, player.velocity.z) * 0.5
 	var wet := clampf(1.0 - _depth * 3.0, 0.0, 1.0)
-	_rain.emitting = wet > 0.02
-	_rain.amount_ratio = wet
+	var rain := wet if rain_enabled else 0.0
+	_rain.emitting = rain > 0.02
+	_rain.amount_ratio = rain
 
 	_lightning(delta, wet)
 	_flash = maxf(_flash - delta * 6.0, 0.0)
@@ -118,7 +121,7 @@ func _process(delta: float) -> void:
 
 	# Ambience: rain on top, drone and drips below. Wind follows your speed.
 	var speed := player.get_horizontal_speed()
-	_set_level(_rain_loop, wet * 0.55)
+	_set_level(_rain_loop, rain * 0.55)
 	_set_level(_drone, clampf((_depth - 0.15) / 0.5, 0.0, 1.0) * 0.6)
 	_set_level(_wind, clampf(speed / 55.0, 0.04, 1.0) * 0.8)
 	_wind.pitch_scale = 0.7 + clampf(speed / 60.0, 0.0, 1.0) * 0.9

@@ -28,6 +28,7 @@ func _ready() -> void:
 	await _check_coins_drop_and_collect()
 	await _check_firing_while_surfing()
 	await _check_long_range_kill()
+	await _check_shotgun_multi_kill()
 
 	print("")
 	if _failures.is_empty():
@@ -266,3 +267,41 @@ func _check_long_range_kill() -> void:
 	print("  300m shot: killed the goblin: %s" % str(killed))
 	if not killed:
 		_failures.append("fireball could not reach a target 300m away")
+
+
+## The shotgun's point: one blast takes out a cluster. Two goblins side by side
+## a short way ahead must both die to a single shot; the staff's one bolt can
+## only ever kill one.
+func _check_shotgun_multi_kill() -> void:
+	var host := get_tree().current_scene
+	var spot := _player.global_position + Vector3(0, 40, 0)
+	_player.global_position = spot
+	_player.velocity = Vector3.ZERO
+	_player.rotation.y = 0.0   # facing -Z
+	_player._pitch = 0.0
+	_player.get_node("CamPivot").rotation.x = 0.0
+	var pair: Array = []
+	for x: float in [-2.2, 2.2]:
+		var g: Node3D = load("res://blocks/goblin_archer.tscn").instantiate()
+		host.add_child(g)
+		g.global_position = spot + Vector3(x, 0.4, -16.0)
+		g.process_mode = Node.PROCESS_MODE_DISABLED   # no arrows back
+		pair.append(g)
+	await get_tree().physics_frame
+	_player.set_weapon("shotgun")
+	_player._shoot_fireball()
+	var pellets := 0
+	for n in host.find_children("*", "Fireball", true, false):
+		pellets += 1
+	for tick in 60:
+		await get_tree().physics_frame
+	var dead := 0
+	for g in pair:
+		if not is_instance_valid(g) or g._dying:
+			dead += 1
+	print("  shotgun: %d pellets, %d/2 goblins killed by one blast" % [pellets, dead])
+	if pellets < _player.shotgun_pellets:
+		_failures.append("shotgun fired %d pellets, expected %d" % [pellets, _player.shotgun_pellets])
+	if dead < 2:
+		_failures.append("one shotgun blast killed %d of 2 clustered goblins" % dead)
+	_player.set_weapon("staff")

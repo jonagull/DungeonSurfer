@@ -29,6 +29,7 @@ var _arcade_best: Label
 var _flow_label: Label
 var _popup_label: Label
 var _popup_tween: Tween
+var _strafe_label: Label
 
 
 func _ready() -> void:
@@ -69,6 +70,13 @@ func _ready() -> void:
 	_state_label.position = Vector2(-190, -22)
 	_state_label.size = Vector2(380, 24)
 	_state_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	# Strafe coach, just above the speedometer.
+	_strafe_label = _label(20, Color.WHITE)
+	_strafe_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_strafe_label.position = Vector2(-240, -124)
+	_strafe_label.size = Vector2(480, 28)
+	_strafe_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	_time_label = _label(30, Color(1, 1, 1, 0.85))
 	_time_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -162,6 +170,8 @@ func _process(_delta: float) -> void:
 	_speed_label.text = "%d" % roundi(speed * UNITS_PER_METRE)
 	_best_label.text = "best  %d" % roundi(player.get_best_speed() * UNITS_PER_METRE)
 
+	_update_strafe()
+
 	var t := clampf(speed / BAR_MAX_SPEED, 0.0, 1.0)
 	_bar.size.x = _bar_bg.size.x * t
 	_bar.color = Color(0.55, 0.85, 1.0).lerp(Color(1.0, 0.72, 0.35), t)
@@ -175,6 +185,23 @@ func _process(_delta: float) -> void:
 	else:
 		_state_label.text = "air"
 		_state_label.add_theme_color_override("font_color", Color(0.7, 0.9, 1.0, 0.7))
+
+
+## Green +gain while an air strafe is adding speed, red with the reason when
+## it is not. Hidden on the ground and on ramps, where it means nothing.
+func _update_strafe() -> void:
+	if player.is_on_floor() or player.is_surfing():
+		_strafe_label.text = ""
+		return
+	var gain := player.get_strafe_gain() * UNITS_PER_METRE
+	var hint := player.get_strafe_hint()
+	if absf(gain) < 5.0 and hint == "":
+		_strafe_label.text = ""
+		return
+	var good := gain > 0.0 and hint == ""
+	_strafe_label.text = "%+d u/s per sec%s" % [roundi(gain), "" if hint == "" else "   " + hint]
+	_strafe_label.add_theme_color_override("font_color",
+		Color(0.5, 1.0, 0.55) if good else Color(1.0, 0.45, 0.4))
 
 
 static func format_time(seconds: float) -> String:

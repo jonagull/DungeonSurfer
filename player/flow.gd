@@ -37,7 +37,7 @@ func _physics_process(delta: float) -> void:
 	if _player.get_horizontal_speed() >= flow_speed and not _player.is_on_floor():
 		_set_flow(flow + flow_gain * delta)
 	else:
-		_set_flow(flow - flow_decay * delta)
+		_set_flow(flow - flow_decay * pow(0.7, _player.item("flow_keeper")) * delta)
 
 
 func on_kill() -> void:

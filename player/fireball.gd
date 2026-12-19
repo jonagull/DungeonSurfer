@@ -27,6 +27,14 @@ class_name Fireball
 ## the player is standing on or surfing against cannot swallow it at birth.
 ## Short enough that a genuine wall a few metres ahead still stops it.
 @export var arm_distance := 2.5
+## Visual size, 1 = the staff's fireball. Shotgun pellets are smaller.
+@export var size_scale := 1.0
+## Colour of the bolt and its light. Black keeps the scene's own colours.
+@export var tint := Color.BLACK
+## Extra enemies this bolt passes through before stopping (Piercing Bolts).
+@export var pierce := 0
+
+var _hit: Array[Node] = []
 
 var _travelled := 0.0
 
@@ -38,6 +46,20 @@ func _ready() -> void:
 	shape.shape = sphere
 	add_child(shape)
 	body_entered.connect(_on_body_entered)
+	var mesh := get_node_or_null("Mesh") as MeshInstance3D
+	if mesh != null:
+		mesh.scale = Vector3.ONE * size_scale
+		if tint != Color.BLACK:
+			var mat := (mesh.material_override as StandardMaterial3D).duplicate()
+			mat.albedo_color = tint
+			mat.emission = tint
+			mesh.material_override = mat
+	var light := get_node_or_null("Light") as OmniLight3D
+	if light != null:
+		light.omni_range *= size_scale
+		light.light_energy *= size_scale
+		if tint != Color.BLACK:
+			light.light_color = tint
 
 
 func _physics_process(delta: float) -> void:
@@ -58,9 +80,14 @@ func _check_enemies() -> bool:
 		var enemy := node as Node3D
 		if enemy == null or not is_instance_valid(enemy):
 			continue
+		if enemy in _hit:
+			continue
 		if global_position.distance_to(enemy.global_position + Vector3(0, 0.9, 0)) < enemy_radius:
-			if enemy.has_method("die"):
-				enemy.die()
+			_hit.append(enemy)
+			_kill(enemy)
+			if pierce > 0:
+				pierce -= 1
+				continue
 			queue_free()
 			return true
 	return false
@@ -71,10 +98,25 @@ func _on_body_entered(body: Node3D) -> void:
 	if body is SurfPlayer:
 		return
 	if body is GoblinArcher:
-		(body as GoblinArcher).die()
+		if body in _hit:
+			return
+		_hit.append(body)
+		_kill(body)
+		if pierce > 0:
+			pierce -= 1
+			return
 		queue_free()
 		return
 	# Terrain. Ignore it until we are clear of whatever we were standing on.
 	if _travelled < arm_distance:
 		return
 	queue_free()
+
+
+## Mark where the kill happened, for Chain Lightning, then kill.
+func _kill(enemy: Node) -> void:
+	var player := get_tree().get_first_node_in_group("player")
+	if player != null and enemy is Node3D:
+		player.set_meta("last_kill_at", (enemy as Node3D).global_position)
+	if enemy.has_method("die"):
+		enemy.die()

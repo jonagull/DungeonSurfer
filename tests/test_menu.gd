@@ -28,6 +28,35 @@ func _ready() -> void:
 	_check("a button per level (%d/%d)" % [map_buttons, course.level_count()],
 		map_buttons == course.level_count())
 
+	# Tuning sliders write straight through to the player.
+	var player: SurfPlayer = main.get_node("Player")
+	var cap: HSlider = menu._tuning["max_velocity"]
+	cap.value = 55.0
+	_check("top-speed slider sets player.max_velocity", is_equal_approx(player.max_velocity, 55.0))
+	_check("a slider per tuning row", menu._tuning.size() == menu.TUNING.size())
+
+	# Rain toggle reaches the atmosphere.
+	var atmosphere: Node = main.get_node("Atmosphere")
+	menu.rain_toggle.button_pressed = false
+	_check("rain toggle turns rain off", atmosphere.rain_enabled == false)
+	menu.rain_toggle.button_pressed = true
+	_check("rain toggle turns rain back on", atmosphere.rain_enabled == true)
+
+	# First person shows the hand and staff; third person hides them.
+	var vm: Node3D = player.get_node("CamPivot/SpringArm3D/Camera3D/Viewmodel")
+	player._set_third_person(false)
+	_check("first person shows the staff", vm.visible and not player.get_node("Wizard").visible)
+	player._set_third_person(true)
+	_check("third person hides the staff", not vm.visible)
+
+	# Weapon row picks the weapon and follows key switches.
+	(menu.weapon_buttons["shotgun"] as Button).emit_signal("pressed")
+	_check("weapon button selects the shotgun", player.weapon == "shotgun")
+	player.set_weapon("staff")
+	menu.open()
+	_check("weapon row follows a key switch", (menu.weapon_buttons["staff"] as Button).button_pressed)
+	menu.close()
+
 	print("")
 	if _failures.is_empty():
 		print("PASS")

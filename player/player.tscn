@@ -1,8 +1,12 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://player/player.gd" id="1_player"]
 [ext_resource type="PackedScene" path="res://player/wizard.tscn" id="2_wizard"]
 [ext_resource type="Script" path="res://player/flow.gd" id="3_flow"]
+[ext_resource type="PackedScene" path="res://player/viewmodel.tscn" id="4_viewmodel"]
+[ext_resource type="Script" path="res://player/strafe_log.gd" id="5_log"]
+
+[ext_resource type="Script" path="res://player/inventory.gd" id="5_inventory"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_1"]
 radius = 0.4
@@ -29,5 +33,14 @@ fov = 78.0
 near = 0.05
 far = 6000.0
 
+[node name="Viewmodel" parent="CamPivot/SpringArm3D/Camera3D" instance=ExtResource("4_viewmodel")]
+visible = false
+
 [node name="Flow" type="Node" parent="."]
 script = ExtResource("3_flow")
+
+[node name="StrafeLog" type="Node" parent="."]
+script = ExtResource("5_log")
+
+[node name="Inventory" type="Node" parent="."]
+script = ExtResource("5_inventory")

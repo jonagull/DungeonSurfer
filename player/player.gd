@@ -44,17 +44,17 @@ signal fell
 @export var auto_bhop := true
 
 @export_group("Speed limits")
-## Above this horizontal speed (m/s), air drag eats a share of the excess.
-## Gravity alone settles a little above it; going much faster takes real
-## strafing. This is what makes speed build over a run instead of in seconds.
+## Optional brake: above this horizontal speed (m/s), soft_drag eats a share of
+## the excess per second. Off by default (soft_drag 0), like a CS surf server:
+## there is no drag in Source at all, so speed keeps climbing for as long as
+## the track keeps going down. Left in as a tuning slider.
 @export var soft_speed := 24.0
-## Share of the excess over soft_speed lost per second.
-@export var soft_drag := 0.6
-## Hard ceiling on horizontal speed, like Source's sv_maxvelocity. Turning
-## radius grows with speed squared (r = v^2 / lateral accel), so without a
-## ceiling there is always a speed at which you can no longer steer into the
-## next ramp. 40 m/s is ~1600 u/s and keeps the tightest turn near 17 m.
-@export var max_velocity := 40.0
+## Share of the excess over soft_speed lost per second. 0 = no brake.
+@export var soft_drag := 0.0
+## Ceiling per axis, Source's sv_maxvelocity. Surf servers run 3500 u/s,
+## which is 89 m/s -- it only exists to stop physics blowing up, and you
+## rarely reach it.
+@export var max_velocity := 89.0
 
 @export_group("Air dash")
 ## Shift in the air. Rather than *adding* speed, it brings your speed along the
@@ -63,6 +63,9 @@ signal fell
 ## all when you are already fast. Without that clamp a dash refreshed every
 ## segment would be a free speed farm and the whole surf economy collapses.
 @export var dash_speed := 16.0
+## Off: Shift is a ground sprint only. On a ramp the dash refreshed every
+## time you touched the wall, so spamming it was a free speed button.
+@export var air_dash := false
 ## One dash per trip through the air, restored on touching anything.
 @export var dash_cooldown := 0.3
 
@@ -79,7 +82,7 @@ signal fell
 @export var base_fov := 78.0
 ## Extra FOV at fov_max_speed. Big part of "feeling fast".
 @export var fov_gain := 28.0
-@export var fov_max_speed := 45.0
+@export var fov_max_speed := 70.0
 ## Camera roll when strafing, degrees.
 @export var strafe_roll := 2.2
 @export var third_person_distance := 6.0
@@ -90,6 +93,14 @@ signal fell
 @export var zoom_fov := 42.0
 @export var zoom_sensitivity := 0.45
 @export var fireball_cooldown := 0.45
+## Arcane shotgun: a cone of short-lived bolts, each able to kill one enemy, so
+## one blast clears a cluster. Slower to fire and useless at range.
+@export var shotgun_cooldown := 0.8
+@export var shotgun_pellets := 9
+## Half-angle of the cone, degrees.
+@export var shotgun_spread := 8.0
+## Metres a pellet flies before fizzling.
+@export var shotgun_range := 45.0
 ## How far ahead to look for what the crosshair is covering.
 @export var aim_distance := 900.0
 @export var start_in_third_person := true
@@ -124,6 +135,9 @@ var _dash_ready := true
 var _dash_timer := 0.0
 var _dash_fx := 0.0
 var _fire_timer := 0.0
+## "staff" (long range, one bolt) or "shotgun" (close blast). Keys 1 and 2, or
+## the Esc menu.
+var weapon := "staff"
 var _zooming := false
 var _hit_fx := 0.0
 var _coins := 0
@@ -131,11 +145,28 @@ var _kills := 0
 var _run_start_z := 0.0
 var _distance := 0.0
 var _off_floor_time := 0.0
+## Strafe coach: speed gained per second from air strafing (smoothed), what is
+## going wrong if anything, and the mouse turn since the last tick.
+var _strafe_gain := 0.0
+var _strafe_hint := ""
+var _mouse_yaw := 0.0
+var _yaw_rate := 0.0
+var _hint_hold := 0.0
+var _last_gain := 0.0
+var _last_wish := Vector3.ZERO
 
 @onready var _cam_pivot: Node3D = $CamPivot
 @onready var _spring: SpringArm3D = $CamPivot/SpringArm3D
 @onready var _camera: Camera3D = $CamPivot/SpringArm3D/Camera3D
 @onready var _model: Node3D = $Wizard
+## First-person hand and staff. Shown only when the wizard model is hidden.
+@onready var _viewmodel: Node3D = $CamPivot/SpringArm3D/Camera3D/Viewmodel
+## Items from chests this run. See player/items.gd for the list.
+@onready var _inventory: Inventory = $Inventory
+## Air jumps spent since last touching a floor or ramp (Double Jump item).
+var _air_jumps := 0
+## True while Chain Lightning is killing, so its kills do not chain again.
+var _chaining := false
 
 
 const FIREBALL := preload("res://player/fireball.tscn")
@@ -168,10 +199,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens := mouse_sensitivity * (zoom_sensitivity if _zooming else 1.0)
 		rotate_y(-event.relative.x * sens)
+		_mouse_yaw += -event.relative.x * sens
 		_pitch = clampf(_pitch - event.relative.y * sens, -1.55, 1.55)
 		_cam_pivot.rotation.x = _pitch
 	elif event.is_action_pressed("toggle_view"):
 		_set_third_person(not _third_person)
+	elif event.is_action_pressed("weapon_1"):
+		set_weapon("staff")
+	elif event.is_action_pressed("weapon_2"):
+		set_weapon("shotgun")
 	elif event.is_action_pressed("respawn"):
 		respawn(_checkpoint)
 	elif event.is_action_pressed("restart_course"):
@@ -185,27 +221,56 @@ func _physics_process(delta: float) -> void:
 	wish_dir.y = 0.0
 	wish_dir = wish_dir.normalized()
 
-	if is_on_floor():
-		_apply_friction(delta)
-		var ground_top := sprint_speed if Input.is_action_pressed("sprint") else max_speed
-		_accelerate(wish_dir, ground_top, ground_accel, delta)
+	# Same order as Source's FullWalkMove: jump first, then friction. A jump
+	# leaves the ground *before* friction runs, so holding space through a
+	# landing (a bhop) costs no speed at all. The other way round, every
+	# landing on a pad shaves a tick of friction off your run.
+	_last_wish = wish_dir
+	_last_gain = 0.0
+	var on_floor := is_on_floor()
+	if on_floor:
 		var jump_pressed := (
 			Input.is_action_pressed("jump") if auto_bhop
 			else Input.is_action_just_pressed("jump")
 		)
 		if jump_pressed:
 			velocity.y = jump_force
+			on_floor = false
 			DustPuff.spawn(self, global_position, 0.8)
+	if on_floor:
+		_apply_friction(delta)
+		var ground_top := sprint_speed if Input.is_action_pressed("sprint") else max_speed
+		_accelerate(wish_dir, ground_top, ground_accel, delta)
 	else:
 		# No friction in the air. This is why speed is preserved across gaps.
-		_accelerate(wish_dir, air_cap, air_accel, delta)
-		velocity.y -= gravity * delta
-		if Input.is_action_just_pressed("sprint"):
+		var before := get_horizontal_speed()
+		# Source's AirAccelerate: the cap (air_cap) limits how far speed along
+		# the wish direction can be raised, but the *rate* uses your full
+		# ground wish speed. That makes the rate ~8x the cap per tick, so a
+		# fast flick of the mouse drags your velocity round with your view
+		# (costing a little speed on a sharp turn) instead of leaving the view
+		# ahead of your velocity, where every tick brakes you.
+		_accelerate(wish_dir, air_cap * _boots(), air_accel, delta, max_speed)
+		_coach_strafe(input, wish_dir, get_horizontal_speed() - before, delta)
+		# Half the gravity before the move and half after, as Source does: the
+		# position follows the true arc, so jump heights do not depend on the
+		# tick rate.
+		velocity.y -= gravity * delta * 0.5
+		if air_dash and Input.is_action_just_pressed("sprint"):
 			_try_dash(wish_dir)
+		# Double Jump: a fresh press in the air, never while pinned to a ramp
+		# (that would be a free launch off every wave).
+		if Input.is_action_just_pressed("jump") and _air_jumps < item("double_jump") \
+				and not is_on_wall():
+			_air_jumps += 1
+			velocity.y = maxf(velocity.y, 0.0) + jump_force * 1.1
+			DustPuff.spawn(self, global_position, 0.8, Color(0.75, 0.6, 1.0))
 
 	var was_on_floor := is_on_floor()
 	move_and_slide()
 	_clip_velocity_to_surfaces()
+	if not on_floor and not is_on_floor():
+		velocity.y -= gravity * delta * 0.5
 	_limit_speed(delta)
 	# Landing puff, only after real air time (surfing counts as air here), so
 	# walking over a bump does not puff.
@@ -230,6 +295,7 @@ func _physics_process(delta: float) -> void:
 	if is_on_floor() or is_on_wall():
 		_air_time = 0.0
 		_dash_ready = true
+		_air_jumps = 0
 	else:
 		_air_time += delta
 	# A level that knows where its bottom is (Endless) respawns you as soon as
@@ -241,6 +307,55 @@ func _physics_process(delta: float) -> void:
 			fell.emit()
 	elif _air_time > fall_timeout:
 		fell.emit()
+
+
+## Works out whether your air strafe is gaining speed and, if not, why. The
+## three classic mistakes: holding W, turning the mouse the opposite way to the
+## strafe key, and turning faster than the speed allows (the wish direction
+## swings behind you and the "acceleration" brakes instead).
+func _coach_strafe(input: Vector2, wish_dir: Vector3, gained: float, delta: float) -> void:
+	# Mouse events arrive once per rendered frame, not per physics tick, so
+	# smooth the turn rate or it reads as "not turning" every other tick.
+	_yaw_rate = lerpf(_yaw_rate, _mouse_yaw / delta, 1.0 - exp(-15.0 * delta))
+	_mouse_yaw = 0.0
+	_last_gain = gained / delta
+	_strafe_gain = lerpf(_strafe_gain, _last_gain, 1.0 - exp(-6.0 * delta))
+	var hint := ""
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	if is_surfing() or absf(input.x) < 0.1:
+		hint = ""
+	elif input.y < -0.1:
+		hint = "let go of W"
+	elif absf(_yaw_rate) > 0.15 and signf(_yaw_rate) == signf(input.x):
+		# Mouse right turns yaw negative; D is input.x > 0. Same sign = opposite ways.
+		hint = "turn the mouse the same way as the key"
+	elif flat.length() > 1.0 and wish_dir.dot(flat.normalized()) < 0.0:
+		hint = "mouse too fast"
+	elif absf(_yaw_rate) <= 0.15:
+		hint = "turn the mouse while you strafe"
+	# Hold a hint briefly so it can be read rather than flickering.
+	_hint_hold -= delta
+	if hint != "":
+		_strafe_hint = hint
+		_hint_hold = 0.5
+	elif _hint_hold <= 0.0:
+		_strafe_hint = ""
+
+
+## For the strafe log: this tick's raw strafe gain (m/s per s), wish direction
+## and smoothed mouse turn rate (rad/s, positive = turning left).
+func get_strafe_debug() -> Dictionary:
+	return {"gain": _last_gain, "wish": _last_wish, "yaw_rate": _yaw_rate}
+
+
+## Speed per second your air strafe is adding right now (negative = losing).
+func get_strafe_gain() -> float:
+	return _strafe_gain
+
+
+## Empty when the strafe is fine, otherwise what to fix.
+func get_strafe_hint() -> String:
+	return _strafe_hint
 
 
 ## Shift in the air. Dashes along your movement input, or straight ahead if you
@@ -289,34 +404,38 @@ func _clip_velocity_to_surfaces() -> void:
 			velocity = velocity.slide(normal)
 
 
-## Soft drag above soft_speed, then a hard cap at max_velocity. Horizontal only:
-## falling speed is left alone, and the cap runs after the ramp clip so speed
-## converted from a fall onto a ramp is capped too. Direction is kept, so you
-## never lose steering, only pace.
+## Optional soft drag above soft_speed (off by default), then Source's
+## CheckVelocity: each axis clamped to max_velocity. Per axis, like Source,
+## so falling is bounded too.
 func _limit_speed(delta: float) -> void:
-	var flat := Vector2(velocity.x, velocity.z)
-	var speed := flat.length()
-	if speed <= soft_speed:
-		return
-	var target := speed - (speed - soft_speed) * (1.0 - exp(-soft_drag * delta))
-	target = minf(target, max_velocity)
-	flat *= target / speed
-	velocity.x = flat.x
-	velocity.z = flat.y
+	if soft_drag > 0.0:
+		var flat := Vector2(velocity.x, velocity.z)
+		var speed := flat.length()
+		if speed > soft_speed:
+			var target := speed - (speed - soft_speed) * (1.0 - exp(-soft_drag * delta))
+			flat *= target / speed
+			velocity.x = flat.x
+			velocity.z = flat.y
+	var cap := max_velocity * _boots()
+	velocity = velocity.clamp(Vector3.ONE * -cap, Vector3.ONE * cap)
 
 
 ## Quake's classic accelerate(). Only closes the gap between your current speed
 ## *along wish_dir* and the cap, so it can never push you past the cap in that
 ## direction -- but it says nothing about your total speed, which is exactly the
 ## loophole that air-strafing exploits.
-func _accelerate(wish_dir: Vector3, wish_speed: float, accel: float, delta: float) -> void:
+## `rate_speed` is the wish speed the rate is based on, when it differs from
+## the cap (Source's AirAccelerate: capped at 30 u/s, rate from 250 u/s).
+func _accelerate(wish_dir: Vector3, wish_speed: float, accel: float, delta: float,
+		rate_speed := -1.0) -> void:
 	if wish_dir == Vector3.ZERO:
 		return
 	var current := velocity.dot(wish_dir)
 	var add_speed := wish_speed - current
 	if add_speed <= 0.0:
 		return
-	velocity += wish_dir * minf(accel * wish_speed * delta, add_speed)
+	var rate := wish_speed if rate_speed < 0.0 else rate_speed
+	velocity += wish_dir * minf(accel * rate * delta, add_speed)
 
 
 ## Source's friction curve: linear in speed, but with a floor so you actually
@@ -398,6 +517,7 @@ func _set_third_person(on: bool) -> void:
 	_third_person = on
 	_spring.spring_length = third_person_distance if on else 0.0
 	_model.visible = on
+	_viewmodel.visible = not on
 	if not on:
 		# Leave the model upright so it is not stuck mid-bank when we return.
 		_model.transform = Transform3D.IDENTITY
@@ -436,9 +556,33 @@ func get_surface_normal() -> Vector3:
 ## Instead: raycast from the camera through the screen centre to find the point
 ## you are actually pointing at, then throw from the wizard toward that point.
 ## Correct in both views, and the fireball comes out of the mage.
+func set_weapon(w: String) -> void:
+	weapon = w
+	_fire_timer = 0.0
+	_viewmodel.set_weapon(w)
+
+
+func _weapon_cooldown() -> float:
+	var base := shotgun_cooldown if weapon == "shotgun" else fireball_cooldown
+	return base * pow(0.9, item("quick_cast"))
+
+
+## Big Bolts and Piercing Bolts, on any bolt before it is added to the world.
+func _apply_bolt_items(bolt: Fireball) -> void:
+	var big := 1.0 + 0.35 * item("big_bolts")
+	bolt.size_scale *= big
+	bolt.enemy_radius *= big
+	bolt.pierce = 2 * item("piercing")
+
+
 func _shoot_fireball() -> void:
-	Sfx.play(self, "fireball", 0.0, randf_range(0.92, 1.08))
-	_fire_timer = fireball_cooldown
+	if weapon == "shotgun":
+		Sfx.play(self, "fireball", 2.0, randf_range(0.6, 0.7))
+	else:
+		Sfx.play(self, "fireball", 0.0, randf_range(0.92, 1.08))
+	_fire_timer = _weapon_cooldown()
+	if _viewmodel.visible:
+		_viewmodel.cast()
 
 	var cam := _camera.global_position
 	var look := -_camera.global_basis.z
@@ -464,13 +608,42 @@ func _shoot_fireball() -> void:
 		target = muzzle + look * aim_distance
 	muzzle += to_target.normalized() * 1.2
 
-	var ball: Area3D = FIREBALL.instantiate()
 	var host := get_tree().current_scene
 	if host == null:
 		host = get_tree().root
+	if weapon == "shotgun":
+		_fire_pellets(host, muzzle, to_target.normalized())
+		return
+	var ball: Fireball = FIREBALL.instantiate()
+	_apply_bolt_items(ball)
 	host.add_child(ball)
 	ball.global_position = muzzle
 	ball.look_at(target, Vector3.UP)
+
+
+## Shotgun: pellets spread evenly over a disc of the cone, with a little jitter,
+## so the pattern is dependable rather than a lottery.
+func _fire_pellets(host: Node, muzzle: Vector3, dir: Vector3) -> void:
+	var up := Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT
+	var right := dir.cross(up).normalized()
+	up = right.cross(dir).normalized()
+	var cone := tan(deg_to_rad(shotgun_spread))
+	var pellets := shotgun_pellets + 3 * item("extra_pellets")
+	for i in pellets:
+		# Centre pellet, then rings by golden angle.
+		var r := sqrt(float(i) / maxf(pellets - 1, 1)) * cone
+		var a := i * 2.39996 + randf_range(-0.2, 0.2)
+		var d := (dir + right * cos(a) * r + up * sin(a) * r).normalized()
+		var p: Fireball = FIREBALL.instantiate()
+		p.speed = 110.0
+		p.max_range = shotgun_range
+		p.enemy_radius = 2.2
+		p.size_scale = 0.35
+		_apply_bolt_items(p)
+		p.tint = Color(0.75, 0.35, 1.0)
+		host.add_child(p)
+		p.global_position = muzzle
+		p.look_at(muzzle + d, Vector3.UP if absf(d.y) < 0.99 else Vector3.RIGHT)
 
 
 ## Taken an arrow: lose a slice of speed.
@@ -479,6 +652,7 @@ func _shoot_fireball() -> void:
 ## the ramp by yourself -- so draining it is punishment and threat at once, and
 ## it never yanks control away the way a stun or a knockback would.
 func take_hit(fraction: float) -> void:
+	fraction *= pow(0.75, item("thick_robe"))
 	velocity.x *= 1.0 - fraction
 	velocity.z *= 1.0 - fraction
 	_hit_fx = 1.0
@@ -508,6 +682,65 @@ func collect_coin(value: int) -> void:
 func add_kill() -> void:
 	_kills += 1
 	flow().on_kill()
+	if item("chain_lightning") > 0 and not _chaining:
+		_chain_from(get_meta("last_kill_at", global_position))
+
+
+## Stack count of an item from this run's chests.
+func item(id: String) -> int:
+	return _inventory.count(id) if _inventory != null else 0
+
+
+func inventory() -> Inventory:
+	return _inventory
+
+
+## Swift Boots: strafe gain and top speed both scale with it.
+func _boots() -> float:
+	return 1.0 + 0.04 * item("swift_boots")
+
+
+## Chain Lightning: the nearest live goblins to a kill die too, with a bolt
+## drawn to each.
+func _chain_from(at: Vector3) -> void:
+	var targets: Array = []
+	for node in get_tree().get_nodes_in_group("enemies"):
+		var e := node as Node3D
+		if e == null or not is_instance_valid(e) or e.get("_dying") == true:
+			continue
+		var d := e.global_position.distance_to(at)
+		if d > 0.5 and d < 30.0:
+			targets.append([d, e])
+	targets.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	_chaining = true
+	for i in mini(2 * item("chain_lightning"), targets.size()):
+		var e: Node3D = targets[i][1]
+		_zap(at + Vector3(0, 1, 0), e.global_position + Vector3(0, 1, 0))
+		e.die()
+	_chaining = false
+
+
+func _zap(from: Vector3, to: Vector3) -> void:
+	var host := get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+	var bolt := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	var length := from.distance_to(to)
+	mesh.size = Vector3(0.25, 0.25, length)
+	bolt.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.7, 0.85, 1.0)
+	mat.emission_enabled = true
+	mat.emission = Color(0.6, 0.8, 1.0)
+	mat.emission_energy_multiplier = 6.0
+	bolt.material_override = mat
+	host.add_child(bolt)
+	bolt.global_position = (from + to) * 0.5
+	if length > 0.01:
+		bolt.look_at(to, Vector3.UP if absf((to - from).normalized().y) < 0.99 else Vector3.RIGHT)
+	var tw := bolt.create_tween()
+	tw.tween_property(bolt, "scale", Vector3(0.1, 0.1, 1.0), 0.18)
+	tw.tween_callback(bolt.queue_free)
 
 
 func flow() -> Flow:
@@ -530,13 +763,17 @@ func reset_score() -> void:
 	_distance = 0.0
 	_run_start_z = global_position.z
 	flow().reset()
+	if _inventory != null:
+		_inventory.reset()
+	_air_jumps = 0
 
 
 ## 0 just after firing, 1 when the next fireball is ready. Drives the crosshair.
 func get_fire_ready() -> float:
-	if fireball_cooldown <= 0.0:
+	var cooldown := _weapon_cooldown()
+	if cooldown <= 0.0:
 		return 1.0
-	return clampf(1.0 - _fire_timer / fireball_cooldown, 0.0, 1.0)
+	return clampf(1.0 - _fire_timer / cooldown, 0.0, 1.0)
 
 
 func is_zooming() -> bool:

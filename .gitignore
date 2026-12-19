@@ -11,3 +11,6 @@
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Strafe logs written while playing from the editor
+logs/

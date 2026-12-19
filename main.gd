@@ -60,6 +60,10 @@ func _ready() -> void:
 	atmosphere.environment = ($WorldEnvironment as WorldEnvironment).environment
 	atmosphere.sun = $Sun
 	add_child(atmosphere)
+	var loot := LootRoll.new()
+	loot.name = "LootRoll"
+	add_child(loot)
+	loot.set_player(_player)
 	var menu := preload("res://ui/menu.gd").new()
 	menu.name = "Menu"
 	menu.course = _course
@@ -127,8 +131,11 @@ func _on_player_fell() -> void:
 	var title_screen: String = _hud.get_finish_text()
 	_start_run()
 	_hud.show_text(title_screen, true)
+	# Compare against what is on screen now: show_text rewrites the footer, so
+	# the text from before it never matches and the screen would never clear.
+	var shown: String = _hud.get_finish_text()
 	get_tree().create_timer(fell_screen_seconds).timeout.connect(func() -> void:
-		if _hud.get_finish_text() == title_screen:
+		if _hud.get_finish_text() == shown:
 			_hud.clear_finish())
 
 

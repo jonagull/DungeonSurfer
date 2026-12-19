@@ -21,7 +21,7 @@ func _ready() -> void:
 	for s in SEEDS:
 		var level: SurfEndless = course.get_child(0)
 		level.track_seed = s
-		level.build_ahead = 20000.0   # well past piece 40
+		level.build_ahead = 14000.0   # past piece 40 plus 10+ more
 		level._ready()   # re-roll with the fixed seed
 		# Before the catch check: riding the checkpoints frees early pieces.
 		_check_clear_of_channel(level, s)
@@ -30,6 +30,7 @@ func _ready() -> void:
 		_check_descent(level, s)
 		await _check_checkpoints_catch(player, course, s)
 	await _check_drop_respawns(player, course)
+	await _check_no_snags(player, course)
 	await _check_streaming(player, course)
 
 	print("")
@@ -75,8 +76,9 @@ func _check_checkpoints_catch(player: SurfPlayer, course: SurfCourse, s: int) ->
 	var dropped := 0
 	var n: int = mini(course.checkpoints.size(), 60)
 	for i in n:
+		# Exactly what a respawn does: placed, standing still. (A forward push
+		# would carry you straight off a wave that bends sideways.)
 		player.respawn(i)
-		player.velocity = Vector3(0.0, 0.0, 18.0)
 		var caught := false
 		for tick in 300:
 			await get_tree().physics_frame
@@ -130,14 +132,21 @@ func _check_clear_of_channel(level: Node, s: int) -> void:
 			else:
 				continue
 			checked += 1
+			# Clear if it is above every wall's top edge, or (towers) outboard
+			# of at least one wall -- i.e. not between the walls.
+			var outboard_any := false
+			var above_all := true
 			for ramp in ramps:
-				var along: float = (n.position.z - ramp.position.z) / cos(ramp.rotation.x)
-				var edge: Vector3 = ramp.transform * (ramp.up_slope() * ramp.width + Vector3(0, 0, along))
-				var cx: float = piece.get_meta("cx", 0.0)
-				var outboard: bool = absf(n.position.x - cx) - half > absf(edge.x - cx) and n is SurfPlatform
-				var above: bool = bottom > edge.y
-				if not (outboard or above):
-					_failures.append("seed %d: %s in %s sits in the surf channel" % [s, n.name, piece.name])
+				var along: float = n.position.z - ramp.position.z
+				var edge: Vector3 = ramp.edge_point(along)
+				var low: Vector3 = ramp.bottom_point(along)
+				if n is SurfPlatform and signf(n.position.x - low.x) == signf(edge.x - low.x) \
+						and absf(n.position.x - low.x) - half > absf(edge.x - low.x):
+					outboard_any = true
+				if bottom <= edge.y:
+					above_all = false
+			if not (outboard_any or above_all):
+				_failures.append("seed %d: %s in %s sits in the surf channel" % [s, n.name, piece.name])
 	print("seed %d: %d towers/skiffs clear of the channel" % [s, checked])
 
 
@@ -175,7 +184,7 @@ func _check_bottom_below_track(level: SurfEndless, s: int) -> void:
 				var ramp: SurfRamp = n
 				for k in 11:
 					var along := ramp.length * k / 10.0
-					var p: Vector3 = ramp.transform * Vector3(0, 0, along)
+					var p: Vector3 = ramp.bottom_point(along)
 					samples += 1
 					if level.kill_height(p.z) > p.y - 5.0:
 						bad += 1
@@ -198,11 +207,11 @@ func _check_drop_respawns(player: SurfPlayer, course: SurfCourse) -> void:
 			ramp = n
 	if ramp == null:
 		return
-	var mid: Vector3 = ramp.transform * Vector3(0, 0, ramp.length * 0.5)
+	var mid: Vector3 = (ramp as SurfCurvedRamp).centre_point(ramp.length * 0.5)
 	var fell := [false]
 	var on_fell := func() -> void: fell[0] = true
 	player.fell.connect(on_fell)
-	player.global_position = Vector3(0.0, mid.y - 2.0, mid.z)
+	player.global_position = mid + Vector3(0.0, -2.0, 0.0)
 	player.velocity = Vector3.ZERO
 	var ticks := 0
 	for tick in 120 * 4:
@@ -223,7 +232,18 @@ func _check_descent(level: SurfEndless, s: int) -> void:
 	var deep_torches := 0
 	var deepest := 0.0
 	for piece in level.get_children():
-		var lights := piece.find_children("*", "OmniLight3D", true, false).size()
+		# Torches only: a chest's own glow is not a torch.
+		var lights := 0
+		for light in piece.find_children("*", "OmniLight3D", true, false):
+			var in_chest := false
+			var n: Node = light.get_parent()
+			while n != null and n != piece:
+				if n is Chest:
+					in_chest = true
+					break
+				n = n.get_parent()
+			if not in_chest:
+				lights += 1
 		var y := float(piece.get_meta("y0", 0.0))
 		var d := level.depth_at(y)
 		deepest = maxf(deepest, d)
@@ -236,3 +256,55 @@ func _check_descent(level: SurfEndless, s: int) -> void:
 		_failures.append("seed %d: the track never reaches the dungeon" % s)
 	if top_torches > 0 or deep_torches == 0:
 		_failures.append("seed %d: torches in the wrong place (top %d, deep %d)" % [s, top_torches, deep_torches])
+
+
+
+## Ride every wave shape and fail on any snag: a one-tick loss of a big chunk
+## of speed while on the ramp is what an edge between two collision triangles
+## feels like -- an invisible wall. Rides a third of the way up each wall with
+## a push down the curve, which is what a rider does.
+func _check_no_snags(player: SurfPlayer, course: SurfCourse) -> void:
+	var level: SurfEndless = course.get_child(0)
+	var main: Node = player.get_parent()
+	main.fall_ends_run = false
+	var rides := 0
+	var snags := 0
+	var shapes := {}
+	var low_exit := 0
+	for piece in level.get_children():
+		if not piece.has_meta("shape") or rides >= 24:
+			continue
+		for n in piece.get_children():
+			if not (n is SurfCurvedRamp):
+				continue
+			var ramp: SurfCurvedRamp = n
+			rides += 1
+			shapes[piece.get_meta("shape")] = true
+			var start: Vector3 = level.to_global(ramp.surface_point(6.0, ramp.width * 0.35, 1.2))
+			var ahead: Vector3 = level.to_global(ramp.surface_point(12.0, ramp.width * 0.35, 1.2))
+			player.global_position = start
+			player.velocity = (ahead - start).normalized() * 25.0
+			player._air_time = 0.0
+			var last := player.get_horizontal_speed()
+			var end_z: float = level.to_global(ramp.bottom_point(ramp.length)).z
+			for tick in 120 * 12:
+				await get_tree().physics_frame
+				var v := player.get_horizontal_speed()
+				if player.is_surfing() and last > 10.0 and v < last * 0.6:
+					snags += 1
+					print("  SNAG on %s (%s): %.1f -> %.1f m/s at z=%.0f" % [
+						piece.name, piece.get_meta("shape"), last, v, player.global_position.z])
+					break
+				last = v
+				if player.global_position.z > end_z:
+					break
+				if not player.is_surfing() and not player.is_on_floor() and player._air_time > 1.0:
+					break
+			if player.global_position.z < end_z - 5.0 and player.get_horizontal_speed() < 5.0:
+				low_exit += 1
+	print("snag check: %d rides over shapes %s, %d snags, %d stalled" % [
+		rides, str(shapes.keys()), snags, low_exit])
+	if snags > 0:
+		_failures.append("%d snags (sudden stops) riding curved ramps" % snags)
+	if shapes.size() < 3:
+		_failures.append("only saw shapes %s, expected banana, bend and coaster" % str(shapes.keys()))

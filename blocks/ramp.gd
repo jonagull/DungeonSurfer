@@ -71,6 +71,30 @@ func up_slope() -> Vector3:
 	return Vector3(-_face_sign() * cos(a), sin(a), 0.0)
 
 
+## A point on the face, in the parent's space: `along` metres down the ramp,
+## `up` metres up the face from the low edge, lifted `lift` metres off it.
+## Curved ramps override this; everything that places things on a ramp
+## (checkpoints, towers, torches, tests) goes through it.
+func surface_point(along: float, up: float, lift := 0.0) -> Vector3:
+	return transform * (up_slope() * up + Vector3(0.0, 0.0, along) + face_normal() * lift)
+
+
+## The top (outer) edge, `along` metres down the ramp.
+func edge_point(along: float) -> Vector3:
+	return surface_point(along, width)
+
+
+## The low (inner) edge -- the lowest surface of the ramp at that point.
+func bottom_point(along: float) -> Vector3:
+	return surface_point(along, 0.0)
+
+
+## How far the ramp runs along the track (+Z), which for a curved ramp is not
+## its surface length.
+func run_length() -> float:
+	return length * cos(rotation.x)
+
+
 func _face_sign() -> float:
 	return 1.0 if side == LEFT_WALL else -1.0
 

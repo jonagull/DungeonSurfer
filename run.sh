@@ -35,9 +35,9 @@ case "${1:-play}" in
 		exec "$GODOT" --headless --path . --script res://tools/bake_levels.gd -- "$@"
 		;;
 	test)
-		for t in tests/test_menu tests/test_wizard tests/test_lobby tests/test_blocks tests/test_combat tests/test_modes tests/test_level tests/test_surf tests/test_climb tests/test_speed tests/test_endless tests/test_flow tests/test_fx; do
+		for t in tests/test_menu tests/test_wizard tests/test_lobby tests/test_blocks tests/test_combat tests/test_modes tests/test_level tests/test_surf tests/test_climb tests/test_speed tests/test_endless tests/test_flow tests/test_fx tests/test_items; do
 			echo "--- $t ---"
-			"$GODOT" --headless --path . "res://$t.tscn" --quit-after 40000
+			"$GODOT" --headless --path . "res://$t.tscn" --quit-after 400000
 		done
 		;;
 	*) echo "usage: $0 [play|edit|test|bake [--force]|art]" >&2; exit 2 ;;

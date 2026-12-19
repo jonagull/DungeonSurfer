@@ -52,7 +52,7 @@ func _physics_process(delta: float) -> void:
 		if distance < pickup_radius:
 			_collect()
 			return
-		if distance < magnet_range:
+		if distance < magnet_range * (1.0 + 0.6 * _player.item("magnet")):
 			# Pulled straight to you, overriding the arc entirely.
 			global_position += to_player.normalized() * magnet_speed * delta
 			_spin(delta)

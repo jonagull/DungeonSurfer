@@ -98,6 +98,15 @@ func _check_arcade_ends() -> void:
 	var best: int = _main._best_score.get(_main._key(), 0)
 	if best != 500:
 		_failures.append("the fallen run's score (500) was not recorded as best (%d)" % best)
+	# The "YOU FELL" card shows, then clears by itself.
+	var shown: bool = _main._hud.get_finish_text() != ""
+	await get_tree().create_timer(_main.fell_screen_seconds + 0.3).timeout
+	var cleared: bool = _main._hud.get_finish_text() == ""
+	print("  arcade (fall_ends_run): fell card shown: %s   then cleared: %s" % [str(shown), str(cleared)])
+	if not shown:
+		_failures.append("no score card after a fall")
+	if not cleared:
+		_failures.append("the fall score card never went away")
 	_main.fall_ends_run = true
 
 
