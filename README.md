@@ -1,7 +1,21 @@
 # Mage Surfers
 
-Source/Quake-style surf movement in Godot 4.5. Prototype: movement feel first,
-castle-storming later.
+Source/Quake-style surf movement in Godot 4.5. You play a wizard surfing an
+endless, procedurally built track down from a stormy castle top into a dungeon,
+killing goblins on the way. Kills score points, and kills made while fast score
+far more. Treasure chests along the track give run-long items through a
+gambling-style loot roll.
+
+The core loop, in arcade mode:
+
+1. **PLAY -- Arcade** from the Esc menu drops you onto a fresh seeded track.
+2. Surf the ramps (CS-style air strafing) and keep your speed up. Speed builds
+   the **flow multiplier**; landing on a pad or getting hit drains it.
+3. Shoot goblins on towers, pads and floating platforms. Each kill scores
+   `100 x flow x speed tier`.
+4. Ride through **chests** to roll items that stack for the rest of the run.
+5. A fall ends the run (`fall_ends_run`), shows your score and best, and
+   restarts you on the same seed a few seconds later.
 
 ## Run
 
@@ -10,6 +24,14 @@ castle-storming later.
     ./run.sh test     # headless tests
     ./run.sh bake     # seed levels/ from the tables in tools/maps.gd
     ./run.sh art      # regenerate the castle kit in art/ via headless Blender
+
+**On a Mac** (or anywhere Godot is not at the Linux paths `run.sh` expects),
+point it at your Godot 4.5 binary:
+
+    GODOT=/Applications/Godot.app/Contents/MacOS/Godot ./run.sh
+    GODOT=/Applications/Godot.app/Contents/MacOS/Godot ./run.sh test
+
+Or just open the folder in Godot 4.5 and press **F5**.
 
 This is a Godot **4.5** project (`config_version=5`). `/usr/bin/godot3` is also
 installed; opening this project with it rewrites `project.godot` into the Godot 3
@@ -27,10 +49,23 @@ for a stray editor first -- `pgrep -af godot3` -- because a *running* Godot 3
 editor rewrites the file repeatedly, so restoring it while that is open does
 nothing.
 
-Controls: **WASD** move · **shift** sprint on foot, air-dash in the air ·
-**mouse** look · **LMB** fireball · **RMB** zoom · **E** talk · **G** story/arcade · **L** lobby · **space** jump (hold to bunnyhop) ·
-**V** first/third person · **M** next map · **R** last checkpoint · **T** restart
-· **esc** menu (pause, map select, volume, quit)
+Controls:
+
+| Key | Action |
+|---|---|
+| **WASD** | move (on foot); in the air, A/D strafe -- never W |
+| **mouse** | look |
+| **space** | jump; hold to bunnyhop. With Double Jump, press again in the air |
+| **shift** | sprint on foot (air-dash in the air when `air_dash` is on) |
+| **LMB** | fire the current weapon |
+| **RMB** | zoom |
+| **1 / 2** | staff / arcane shotgun |
+| **V** | first / third person |
+| **R** | last checkpoint · **T** restart run |
+| **G** | toggle story / arcade · **M** next map · **L** lobby |
+| **E** | talk |
+| **Esc** | menu: play modes, maps, rain, weapon, movement tuning, quit |
+| **click / space** | during a loot roll: skip the spin, then continue |
 
 To surf: walk off the start platform onto the ramp, then hold *one* strafe key
 and sweep the mouse smoothly in that same direction. Never press W in the air --
@@ -40,14 +75,24 @@ it caps your speed.
 
 Grouped by feature, each scene next to its script, everything snake_case.
 
-    main.tscn / main.gd     entry point: instances Course, Player and HUD
-    blocks/                 reusable level pieces (scene + script each)
-    course/                 course.tscn (the level list), level.gd (level root)
+    main.tscn / main.gd     entry point: Course, Player, HUD; run state, score,
+                            best scores; adds Atmosphere, LootRoll and Menu
+    blocks/                 reusable level pieces (scene + script each),
+                            incl. chest, skiff, curved_ramp
+    course/                 course.tscn (the level list), level.gd (level root),
+                            endless.gd (the seeded track generator)
     levels/                 the actual levels, one scene each
-    player/                 player.tscn, wizard.tscn
-    world/                  sky.tres (the Environment, edited in the Inspector)
-    ui/                     hud.tscn
-    tools/                  authoring-only: layout tables and the baker
+    player/                 player.tscn/gd (movement, weapons, item effects),
+                            wizard.tscn (third-person rig),
+                            viewmodel.tscn (first-person hand + weapons),
+                            fireball, flow (multiplier + score),
+                            items.gd (the item table), inventory.gd,
+                            strafe_log.gd (debug CSV of your strafing)
+    world/                  sky.tres, atmosphere.gd (storm, rain, depth fog)
+    ui/                     hud, menu (Esc), loot_roll (chest reel + item row),
+                            crosshair, speed lines, dialogue
+    audio/                  sfx.gd and the synthesised sounds
+    tools/                  authoring-only: layout tables, baker, sound maker
     tests/                  headless checks
 
 ## Editing levels
@@ -146,11 +191,19 @@ Dials worth turning, all exported on the Player node:
 
 | Var | Default | Effect |
 |---|---|---|
-| `air_accel` | 100 | Forgiveness. Surf servers run 100-150; CS:GO is 12. |
+| `air_accel` | 150 | Forgiveness. Surf servers run 100-150; CS:GO is 12. |
 | `air_cap` | 0.8 | The surf constant (Source's 30 u/s). Speed gain per tick. |
 | `gravity` | 20 | Source's 800 u/s². Higher = faster slide down the ramp. |
+| `max_velocity` | 89 | Per-axis speed cap, Source's `sv_maxvelocity` (3500 u/s). Turning radius grows with speed squared, so a lower cap (~40) makes high-speed steering far easier. |
+| `soft_speed` / `soft_drag` | 24 / 0 | Optional brake above `soft_speed`; off by default, like a CS server. Raise `soft_drag` to make speed build more slowly. |
 | `max_speed` | 7 | Ground run speed only. Does not cap air speed. |
 | `friction` | 5 | Ground only. Never applied on ramps or in air. |
+
+**Tuning while playing:** the Esc menu has a **Movement tuning** panel beside
+it with live sliders for top speed, drag start, drag strength, air accelerate,
+air speed cap and gravity, each showing m/s and u/s. Changes apply at once and
+last until you quit; **Reset to defaults** puts them back. When a set of numbers
+feels right, copy them into the defaults in `player/player.gd`.
 
 ## The lobby
 
@@ -211,9 +264,97 @@ the HUD). Play it in arcade mode (**G**) so a fall ends the run and the score
 counts. `test_endless` checks same-seed determinism, streaming, and that every
 generated checkpoint catches a falling player across three seeds.
 
+## Arcade score and flow
+
+`player/flow.gd` owns the run score. The **flow multiplier** (1 to 8) rises
+while you are fast (above `flow_speed`, 18 m/s) and airborne or surfing, and
+drains while you are slow or standing on a pad. A kill adds to it; an arrow hit
+or a fall takes it away. Each kill scores `kill_base (100) x flow x speed tier`,
+where the speed tier (1-5) comes from your current speed -- so a kill at full
+flow and full speed is worth up to 40x one made standing still.
+
+`main.gd` decides how a run ends: with `fall_ends_run` on (the default) a fall
+ends the run and restarts it on the same seed; off, a fall sends you to the last
+checkpoint and the run ends on a 3-minute clock (`arcade_run_seconds`). Best
+scores are saved per map.
+
+## Weapons
+
+Pick in the Esc menu (**Weapon**) or with **1** / **2** at any time.
+
+| Weapon | Fire rate | What it does |
+|---|---|---|
+| **Staff** | 0.45 s | One fireball, effectively unlimited range. The sniper. |
+| **Arcane Shotgun** | 0.8 s | 9 purple bolts in an 8° cone, 45 m range. Each bolt can kill one goblin, so one blast clears a cluster. |
+
+Both fire from `_shoot_fireball()` in `player/player.gd`; the shotgun's pellets
+are ordinary `Fireball`s made smaller, purple and short-lived. Dials:
+`shotgun_cooldown`, `shotgun_pellets`, `shotgun_spread`, `shotgun_range`.
+
+## Chests and items
+
+`blocks/chest.tscn` is a glowing treasure chest. Ride through it (a 4 m
+distance check, so it is fair at speed) and `ui/loot_roll.gd` takes over:
+
+1. The game pauses and a reel of item cards spins, slowing over ~3 s. Each card
+   ticks as it crosses the centre marker and tints the band behind it.
+2. The reel stops, then the band **charges up through the rarity tiers** --
+   common, rare, epic, legendary -- as far as the tier you won, rising in pitch.
+3. Reveal: a flash in the rarity colour, the item name and its stack count.
+   Epic shakes the screen a little; legendary shakes it hard, with thunder.
+   A legendary often sits right next to the winner, as a near miss.
+
+Click or space skips the spin; click again (or wait 2.6 s) to continue. The
+prize is rolled **before** the reel moves, so skipping never changes it. Held
+items show as coloured chips at the bottom left and **reset when a run starts**.
+
+Odds are 60 / 27 / 10 / 3 % (common / rare / epic / legendary). A chest's `luck`
+shifts weight toward the top tiers, and the endless track raises it the deeper
+you go. In the endless track a chest comes on the 3rd ramp, then on ~15% of
+ramps (on the ramp face, mid-height) and half of the pads. Chests roll on their
+own random generator, so they never change the track a seed builds.
+
+| Item | Rarity | Effect (per stack) |
+|---|---|---|
+| Swift Boots | common | +4% air strafe gain and top speed |
+| Quick Cast | common | fire 10% faster |
+| Thick Robe | common | arrows cost 25% less speed |
+| Gold Magnet | common | +60% coin pull range |
+| Big Bolts | rare | bolts 35% bigger, easier to land |
+| Extra Pellets | rare | +3 shotgun bolts |
+| Flow Keeper | rare | multiplier drains 30% slower |
+| Double Jump | epic | one extra jump in the air (not while on a ramp) |
+| Piercing Bolts | epic | bolts pass through 2 more goblins |
+| Chain Lightning | legendary | every kill zaps the 2 nearest goblins |
+
+**Adding an item:** add a row to `ITEMS` in `player/items.gd`, then read
+`player.item("your_id")` (the stack count) wherever it should take effect.
+The existing effects live in `player.gd` (movement, cooldowns, hits, chain),
+`fireball.gd` (pierce), `flow.gd` (Flow Keeper) and `blocks/coin.gd` (magnet).
+
+## Menu, rain and atmosphere
+
+The Esc menu pauses the game and is also the title screen. Everything is on one
+page, nothing nested: Arcade, Chill Surf (endless, no score), Lobby, Quickplay,
+a **Rain** switch, the **Weapon** picker, Maps, Settings (volume) and, beside it,
+the movement tuning panel.
+
+`world/atmosphere.gd` runs the weather: a storm with rain, lightning and thunder
+on the castle top, fading into dark fog, torchlight and dripping as the endless
+track descends. The Rain switch turns off the rain particles and rain sound;
+lightning stays.
+
 ## Third person and the wizard
 
-**V** toggles; third person is the default. The player tilts the whole model
+**V** toggles; third person is the default.
+
+In **first person** you see `player/viewmodel.tscn`: a gloved hand holding the
+current weapon -- the staff (faceted crystal in gold prongs, soft blue glow) or
+the shotgun (gold flared muzzle, purple crystals). It trails mouse turns, tilts
+into strafes, bobs on foot, tucks in at speed and kicks back when you fire. Its
+materials skip the depth test, so it never clips into a ramp you are pressed
+against, and it scales with the speed FOV so it stays the same size on screen.
+In third person the wizard still carries the staff whichever weapon you pick. The player tilts the whole model
 onto the ramp face (`model_bank`) and leans it into the strafe (`model_lean`) --
 without that, standing bolt upright on a 52° wall reads as stuck to it rather
 than carving. First person is still the more precise way to ride.
@@ -274,7 +415,21 @@ Headless, no window needed:
 - `test_climb` checks the invariant that makes the game playable: strafing
   up-slope must hold or gain altitude, or every segment is an inevitable slide
   into the gap. y should rise slowly while vz stays at 30.
-- `test_speed` rides Velocity with an optimal-strafe bot; ~2900 u/s.
+- `test_speed` rides Velocity with an optimal-strafe bot and prints the top
+  speed it reaches.
+- `test_endless` checks the seeded track: same seed same track, every
+  checkpoint catches a fall, towers and platforms stay clear of the surf line,
+  enemies keep increasing, no snags on any ramp shape, torches only below the
+  castle top, and streaming builds ahead and frees behind. It takes ~7 minutes.
+- `test_flow` checks the flow multiplier and kill scoring.
+- `test_modes` checks story respawns, arcade run endings (clock and fall), best
+  scores, and that the fall score card clears itself.
+- `test_menu` checks the menu pauses and unpauses, every map has a button, and
+  the tuning sliders, rain switch, weapon picker and first-person view work.
+- `test_items` checks chest odds and luck, that a chest gives exactly one item,
+  the full loot roll (pause, spin, the card under the marker is the prize,
+  unpause), every item's effect, chests on the endless track, and that a new
+  run clears the inventory.
 
 Tests pick maps with `SurfCourse.index_of("name")`, never a bare index -- adding
 a map shifts every index after it, and an index-based test goes on passing while
@@ -290,6 +445,12 @@ the mouse, and it narrows as 1/v. That is why surf gets harder the faster you go
 
 ## Not done yet
 
-Wizard is primitives (`player/wizard.gd`), swap freely -- the collider is a
-plain capsule and nothing depends on the art. No sound, no goal state, no
-castle.
+- More classes (a knight with a bunnyhop-in spin attack is the next idea).
+- Third-person model holding the shotgun.
+- Big goblin crowds on the track for the shotgun to clear.
+- Goblins fighting each other on the ground.
+- Wizard is primitives (`player/wizard.gd`), swap freely -- the collider is a
+  plain capsule and nothing depends on the art.
+
+`ARCADE_PLAN.md` holds the original plan for the flow score, towers and floating
+platforms.
