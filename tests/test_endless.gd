@@ -132,19 +132,24 @@ func _check_clear_of_channel(level: Node, s: int) -> void:
 			else:
 				continue
 			checked += 1
-			# Clear if it is above every wall's top edge, or (towers) outboard
-			# of at least one wall -- i.e. not between the walls.
+			# Clear if it is above every wall's top edge, or (towers) outside
+			# the x span every wall covers there -- never over a face or in the
+			# channel between walls. Works for ridges, whose top edges meet in
+			# the middle and whose low edges are the outside.
 			var outboard_any := false
 			var above_all := true
+			var lo := INF
+			var hi := -INF
 			for ramp in ramps:
 				var along: float = n.position.z - ramp.position.z
 				var edge: Vector3 = ramp.edge_point(along)
 				var low: Vector3 = ramp.bottom_point(along)
-				if n is SurfPlatform and signf(n.position.x - low.x) == signf(edge.x - low.x) \
-						and absf(n.position.x - low.x) - half > absf(edge.x - low.x):
-					outboard_any = true
+				lo = minf(lo, minf(edge.x, low.x))
+				hi = maxf(hi, maxf(edge.x, low.x))
 				if bottom <= edge.y:
 					above_all = false
+			if n is SurfPlatform and (n.position.x - half > hi or n.position.x + half < lo):
+				outboard_any = true
 			if not (outboard_any or above_all):
 				_failures.append("seed %d: %s in %s sits in the surf channel" % [s, n.name, piece.name])
 	print("seed %d: %d towers/skiffs clear of the channel" % [s, checked])
@@ -292,8 +297,12 @@ func _check_no_snags(player: SurfPlayer, course: SurfCourse) -> void:
 				var v := player.get_horizontal_speed()
 				if player.is_surfing() and last > 10.0 and v < last * 0.6:
 					snags += 1
-					print("  SNAG on %s (%s): %.1f -> %.1f m/s at z=%.0f" % [
-						piece.name, piece.get_meta("shape"), last, v, player.global_position.z])
+					var hit := ""
+					for c in player.get_slide_collision_count():
+						var col := player.get_slide_collision(c)
+						hit += " %s/%s n=%s" % [col.get_collider().get_parent().name, col.get_collider().name, str(col.get_normal().snapped(Vector3.ONE * 0.01))]
+					print("  SNAG on %s (%s): %.1f -> %.1f m/s at %s hit%s" % [
+						piece.name, piece.get_meta("shape"), last, v, str(player.global_position.snapped(Vector3.ONE)), hit])
 					break
 				last = v
 				if player.global_position.z > end_z:

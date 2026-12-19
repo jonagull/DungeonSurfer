@@ -42,7 +42,21 @@ class_name SurfCurvedRamp
 	set(v):
 		bend = v
 		_rebuild()
-## Distance from the channel's centre line to this wall's low edge.
+## Sideways shift by the end, in metres: the wave sweeps across and the track
+## carries on from there. Several in a row the same way make a long turn.
+@export_range(-120.0, 120.0, 0.5) var shift := 0.0:
+	set(v):
+		shift = v
+		_rebuild()
+## Ridge instead of channel: the top edge sits on the centre line and the
+## wall faces *outward*, so a left and a right wall back to back make a CS-style
+## wedge you can surf on either side.
+@export var ridge := false:
+	set(v):
+		ridge = v
+		_rebuild()
+## Distance from the channel's centre line to this wall's low edge (for a
+## ridge: from the centre line to the top edge).
 @export_range(0.0, 40.0, 0.5) var gap := 8.0:
 	set(v):
 		gap = v
@@ -54,7 +68,8 @@ const STEP := 3.0
 
 ## The channel's centre line at fraction u (0..1), in local space.
 func centre(u: float) -> Vector3:
-	return Vector3(bend * sin(PI * u), -drop * u + _sag(u), u * length)
+	var sweep := u * u * (3.0 - 2.0 * u)
+	return Vector3(bend * sin(PI * u) + shift * sweep, -drop * u + _sag(u), u * length)
 
 
 func _sag(u: float) -> float:
@@ -83,6 +98,10 @@ func _section(u: float) -> Array:
 	var c := centre(u)
 	var inner := c + across * gap
 	var outer := inner + across * (width * cos(a)) + Vector3.UP * (width * sin(a))
+	if ridge:
+		# Same heights as a channel wall, mirrored: low edge out, top edge in.
+		outer = c + across * gap + Vector3.UP * (width * sin(a))
+		inner = c + across * (gap + width * cos(a))
 	var n := (outer - inner).normalized().cross(t3).normalized()
 	if n.y < 0.0:
 		n = -n

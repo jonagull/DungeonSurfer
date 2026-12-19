@@ -60,6 +60,10 @@ var _start_y := 0.0
 ## The first tower and skiff are guaranteed, so a new player meets both early.
 var _met_tower := false
 var _met_skiff := false
+## Which way the track is currently turning (+1 right... in x, -1 the other
+## way). Turns come in runs of the same direction, so they read as one long
+## corner instead of a wobble.
+var _turn_dir := 1.0
 
 
 func _ready() -> void:
@@ -87,6 +91,7 @@ func restart() -> void:
 	_cx = 0.0
 	_met_tower = false
 	_met_skiff = false
+	_turn_dir = 1.0
 	_start_pad()
 	_extend(build_ahead)
 
@@ -183,6 +188,19 @@ func _wave(piece: Node3D, d: float) -> void:
 	var z := _end_z if _prev == "pad" else _end_z + 18.0
 	var y := _end_y if _prev == "pad" else _end_y - _rng.randf_range(20.0, 30.0)
 	var shape := _shape(d)
+	# Ridge: a CS-style wedge, surfable on either side. Never right after a
+	# pad (its face would be a wall in front of you), and the peak sits below
+	# where the last wave ended so you drop onto a face, not into its end.
+	var ridge := _count > 3 and _prev != "pad" and _rng.randf() < 0.3 + 0.2 * d
+	if ridge:
+		y -= ramp_width * sin(deg_to_rad(ramp_angle)) * 0.6
+	# Turn: the wave sweeps sideways and the track carries on from there.
+	# Runs of the same direction make a long corner; it flips now and then.
+	var shift := 0.0
+	if _count > 3 and _rng.randf() < 0.35 + 0.3 * d:
+		if _rng.randf() < 0.3:
+			_turn_dir = -_turn_dir
+		shift = _turn_dir * _rng.randf_range(25.0, 45.0 + 35.0 * d)
 	var length: float = shape.length
 	var gap := _rng.randf_range(7.0, 8.0 + 3.0 * d)
 	# Weave: each wave starts a little left or right of the last. Never after a
@@ -194,7 +212,12 @@ func _wave(piece: Node3D, d: float) -> void:
 	piece.set_meta("shape", shape.name)
 
 	var walls := "both"
-	if _count > 3 and _rng.randf() < 0.25 + 0.35 * d:
+	# Single walls rely on you drifting the right way, so not on a ridge, a
+	# turn, or after a ridge (you may come off either face).
+	if ridge:
+		walls = "ridge"
+		_last_single = ""
+	elif _count > 3 and shift == 0.0 and _prev != "ridge" and _rng.randf() < 0.25 + 0.35 * d:
 		# Riding a left wall slides you right, so the next single must be the
 		# right wall, and vice versa. Get it backwards and the ramp throws you
 		# away from the one you are meant to land on.
@@ -203,6 +226,11 @@ func _wave(piece: Node3D, d: float) -> void:
 	else:
 		_last_single = ""
 
+	if ridge:
+		gap = 0.5
+	shape.shift = shift
+	shape.ridge = ridge
+	piece.set_meta("ridge", ridge)
 	var ramps: Array[SurfRamp] = []
 	if walls != "right":
 		ramps.append(_ramp(piece, Vector3(cx, y, z), shape, gap, SurfRamp.LEFT_WALL))
@@ -235,13 +263,32 @@ func _wave(piece: Node3D, d: float) -> void:
 
 	_end_z = z + length
 	_end_y = y - float(shape.drop)
+	_cx = cx + shift
 	_prev = walls
-	# The respawn floor follows the low edge of the curve, dip and all.
+	# The respawn floor follows the low edge of the curve, dip and all -- the
+	# lower of the walls at each z. On a turn the walls' low edges sit at
+	# different z (the cross-section is square to the curve, not to +Z), and
+	# on a ridge they are 50 m apart, so one wall alone is not enough.
+	var edges: Array[PackedVector2Array] = []
+	var steps := int(ceil(length / 2.5))
+	var z0 := INF
+	var z1 := -INF
+	for ramp in ramps:
+		var line := PackedVector2Array()
+		for i in steps + 1:
+			var p: Vector3 = ramp.bottom_point(length * i / steps)
+			line.append(Vector2(p.z, p.y))
+		edges.append(line)
+		z0 = minf(z0, line[0].x)
+		z1 = maxf(z1, line[-1].x)
 	var profile := PackedVector2Array()
-	var steps := int(ceil(length / 5.0))
-	for i in steps + 1:
-		var p: Vector3 = ridden.bottom_point(length * i / steps)
-		profile.append(Vector2(p.z, p.y))
+	var zs := int(ceil((z1 - z0) / 2.5))
+	for i in zs + 1:
+		var pz := lerpf(z0, z1, float(i) / zs)
+		var low := INF
+		for line in edges:
+			low = minf(low, _profile_y(line, pz))
+		profile.append(Vector2(pz, low))
 	_mark(piece, profile)
 
 
@@ -262,9 +309,11 @@ func _pad(piece: Node3D) -> void:
 	piece.add_child(pad)
 	checkpoints.append(Vector3(cx - width * 0.25, top + 2.0, z + 5.0))
 
-	if _rng.randf() < 0.5:
+	# One goblin always, sometimes a second: a pad is a breather, not a gift.
+	for i in (2 if _rng.randf() < 0.4 else 1):
 		var goblin: Node3D = GOBLIN.instantiate()
-		goblin.position = Vector3(cx + _rng.randf_range(-1.0, 1.0) * (width * 0.5 - 4.0), top, z + length - 4.0)
+		goblin.position = Vector3(cx + _rng.randf_range(-1.0, 1.0) * (width * 0.5 - 4.0), top,
+			z + length - 4.0 - 8.0 * i)
 		piece.add_child(goblin)
 	if _loot_rng.randf() < 0.5:
 		_chest(piece, Vector3(cx + _loot_rng.randf_range(-6.0, 6.0), top, z + length * 0.5))
@@ -286,6 +335,8 @@ func _ramp(piece: Node3D, pos: Vector3, shape: Dictionary, gap: float, side: int
 	ramp.dips = shape.dips
 	ramp.kick = shape.kick
 	ramp.bend = shape.bend
+	ramp.shift = shape.get("shift", 0.0)
+	ramp.ridge = shape.get("ridge", false)
 	ramp.gap = gap
 	ramp.side = side
 	ramp.material_override_color = STONE_TOP.lerp(STONE_DEEP, depth_at(pos.y))
@@ -329,12 +380,14 @@ func _shape(d: float) -> Dictionary:
 ## same seed still builds the same enemies.
 func _enemies(piece: Node3D, ramps: Array[SurfRamp], length: float, d: float) -> void:
 	var towers := 0
-	if _count >= 4 and not _met_tower:
+	if _count >= 3 and not _met_tower:
 		towers = 1
-	elif _count >= 4:
-		if _rng.randf() < 0.4 + 0.4 * d:
+	elif _count >= 3:
+		if _rng.randf() < 0.65 + 0.3 * d:
 			towers += 1
-		if _rng.randf() < 0.3 * d:
+		if _rng.randf() < 0.35 + 0.35 * d:
+			towers += 1
+		if _rng.randf() < 0.4 * d:
 			towers += 1
 		# d caps at piece 40, but enemy count keeps climbing after it: one
 		# extra roll from piece 41, another every 30 pieces, up to 3.
@@ -345,16 +398,16 @@ func _enemies(piece: Node3D, ramps: Array[SurfRamp], length: float, d: float) ->
 	# Spread along the ramp, at least 40 m apart: split the usable length into
 	# equal slots and jitter inside each.
 	var usable := length - 40.0
-	# Short waves fit fewer towers: keep them 40 m apart.
-	towers = mini(towers, 1 + int(maxf(usable, 0.0) / 40.0))
+	# Short waves fit fewer towers: keep them 30 m apart.
+	towers = mini(towers, 1 + int(maxf(usable, 0.0) / 30.0))
 	var slot := usable / maxi(towers, 1)
 	for i in towers:
-		var along := 20.0 + slot * i + _rng.randf_range(0.0, maxf(slot - 40.0, 0.0))
+		var along := 20.0 + slot * i + _rng.randf_range(0.0, maxf(slot - 30.0, 0.0))
 		var ramp: SurfRamp = ramps[_rng.randi() % ramps.size()]
 		_tower(piece, ramp, along)
 
 	_met_tower = _met_tower or towers > 0
-	var want_skiff := _count > 6 and (not _met_skiff or _rng.randf() < 0.25 + 0.35 * d)
+	var want_skiff := _count > 5 and (not _met_skiff or _rng.randf() < 0.35 + 0.35 * d)
 	if want_skiff:
 		_met_skiff = true
 		var ramp: SurfRamp = ramps[0]
@@ -367,6 +420,9 @@ func _enemies(piece: Node3D, ramps: Array[SurfRamp], length: float, d: float) ->
 		skiff.position = Vector3(centre.x, mid.y + _rng.randf_range(20.0, 30.0), mid.z)
 		# Swing no wider than the channel, so it stays over the ride.
 		skiff.travel = minf(30.0, absf(mid.x - centre.x) - 6.0)
+		if ramp is SurfCurvedRamp and (ramp as SurfCurvedRamp).ridge:
+			# Over a ridge the top edge is the centre: swing out over the faces.
+			skiff.travel = 20.0
 		piece.add_child(skiff)
 
 
@@ -374,12 +430,13 @@ func _enemies(piece: Node3D, ramps: Array[SurfRamp], length: float, d: float) ->
 ## shoot down onto the rider and far enough out never to block the surf line.
 func _tower(piece: Node3D, ramp: SurfRamp, along: float) -> void:
 	var edge := _top_edge(ramp, along)
+	var rim := _outer_rim(ramp, along)
 	var out := -1.0 if ramp.side == SurfRamp.LEFT_WALL else 1.0
 	var top := edge.y + _rng.randf_range(8.0, 15.0)
 	var pillar: SurfPlatform = PLATFORM.instantiate()
 	pillar.size = Vector3(6.0, 40.0, 6.0)
 	pillar.color = Color(0.36, 0.38, 0.42).lerp(Color(0.16, 0.14, 0.13), depth_at(top))
-	pillar.position = Vector3(edge.x + out * 12.0, top, edge.z)
+	pillar.position = Vector3(rim.x + out * 12.0, top, edge.z)
 	pillar.add_to_group("tower")
 	piece.add_child(pillar)
 	# A sibling, not a child: SurfPlatform clears its own children on rebuild.
@@ -390,6 +447,14 @@ func _tower(piece: Node3D, ramp: SurfRamp, along: float) -> void:
 
 ## Where a ramp's top (outer) edge is, `along` metres down it, in piece space.
 func _top_edge(ramp: SurfRamp, along: float) -> Vector3:
+	return ramp.edge_point(along)
+
+
+## The edge furthest out from the track centre: the top edge of a channel
+## wall, the low edge of a ridge. Towers and torches stand outside it.
+func _outer_rim(ramp: SurfRamp, along: float) -> Vector3:
+	if ramp is SurfCurvedRamp and (ramp as SurfCurvedRamp).ridge:
+		return ramp.bottom_point(along)
 	return ramp.edge_point(along)
 
 
@@ -404,7 +469,7 @@ func _torches(piece: Node3D, ramps: Array[SurfRamp], length: float, d: float) ->
 		var out := -1.0 if ramp.side == SurfRamp.LEFT_WALL else 1.0
 		var along := 10.0
 		while along < length - 5.0:
-			var at := _top_edge(ramp, along) + Vector3(out * 2.5, 0.0, 0.0)
+			var at := _outer_rim(ramp, along) + Vector3(out * 2.5, 0.0, 0.0)
 			piece.add_child(_brazier(at))
 			along += spacing
 
@@ -441,8 +506,8 @@ func _brazier(at: Vector3) -> Node3D:
 func _arch(piece: Node3D, ramps: Array[SurfRamp], d: float) -> void:
 	if d < 0.3 or _count % 4 != 0:
 		return
-	var left := _top_edge(ramps[0], 4.0)
-	var right := _top_edge(ramps[-1], 4.0)
+	var left := _outer_rim(ramps[0], 4.0)
+	var right := _outer_rim(ramps[-1], 4.0)
 	var cx: float = piece.get_meta("cx", 0.0)
 	# Wide enough for its legs to stand outside both top edges.
 	var span := maxf(absf(left.x - cx), absf(right.x - cx)) * 2.0 + 10.0
