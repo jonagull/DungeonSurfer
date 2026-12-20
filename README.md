@@ -359,6 +359,13 @@ It regenerates 3/s after 5 s unhit, and each level-up heals 20. Running out
 costs the same as a fall (`died` signal, handled in `main.gd`). You start with
 no auto weapon; the first level-up offers one.
 
+**Slide**: Shift on the ground above 8 m/s. Friction nearly off, slopes pull
+you along, the camera drops, and starting one kicks +3 m/s (1.2 s cooldown).
+Below 8 m/s Shift is still a sprint. **Threading** a breach-wall hole now
+gives +12 m/s with an FOV punch. **Floating chests** hang over the channel on
+about 1 wave in 7. The Esc menu's **Weather** switch turns off rain, lightning
+and thunder together.
+
 `./run.sh bench` rides Endless with every weapon maxed and prints frame cost.
 Lights past 170 m and small props past 320 m are not drawn, the track builds
 one piece per tick, and kills drop at most two coins (same gold).

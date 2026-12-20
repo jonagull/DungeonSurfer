@@ -79,6 +79,14 @@ var _since_hit := 99.0
 ## Off: Shift is a ground sprint only. On a ramp the dash refreshed every
 ## time you touched the wall, so spamming it was a free speed button.
 @export var air_dash := false
+## Slide: Shift on the ground above `slide_min_speed`. Friction almost off,
+## gravity pulls you down slopes, camera drops low. Below the threshold Shift
+## is still a sprint. Starting a slide kicks you forward once per cooldown.
+@export var slide_min_speed := 8.0
+@export var slide_friction := 0.35
+@export var slide_kick := 3.0
+@export var slide_kick_cooldown := 1.2
+@export var slide_cam_drop := 0.8
 ## One dash per trip through the air, restored on touching anything.
 @export var dash_cooldown := 0.3
 
@@ -153,6 +161,8 @@ var _air_time := 0.0
 var _dash_ready := true
 var _dash_timer := 0.0
 var _dash_fx := 0.0
+var _sliding := false
+var _slide_kick_timer := 0.0
 var _fire_timer := 0.0
 ## "staff" (long range, one bolt) or "shotgun" (close blast). Keys 1 and 2, or
 ## the Esc menu.
@@ -261,7 +271,15 @@ func _physics_process(delta: float) -> void:
 			velocity.y = jump_force
 			on_floor = false
 			DustPuff.spawn(self, global_position, 0.8)
-	if on_floor:
+	var was_sliding := _sliding
+	_sliding = on_floor and Input.is_action_pressed("sprint") \
+		and get_horizontal_speed() > (slide_min_speed if not was_sliding else 3.0)
+	_slide_kick_timer = maxf(_slide_kick_timer - delta, 0.0)
+	if _sliding:
+		if not was_sliding:
+			_start_slide()
+		_slide(wish_dir, delta)
+	elif on_floor:
 		_apply_friction(delta)
 		var ground_top := sprint_speed if Input.is_action_pressed("sprint") else max_speed
 		_accelerate(wish_dir, ground_top, ground_accel, delta)
@@ -475,6 +493,38 @@ func _accelerate(wish_dir: Vector3, wish_speed: float, accel: float, delta: floa
 	velocity += wish_dir * minf(accel * rate * delta, add_speed)
 
 
+func _start_slide() -> void:
+	DustPuff.spawn(self, global_position, 1.1)
+	if _slide_kick_timer <= 0.0:
+		_slide_kick_timer = slide_kick_cooldown
+		var flat := Vector3(velocity.x, 0.0, velocity.z)
+		velocity += flat.normalized() * slide_kick
+		_dash_fx = maxf(_dash_fx, 0.5)
+	Sfx.play(self, "fireball", -14.0, 0.5)
+
+
+## Low friction, a little steering, and slopes pull you along.
+func _slide(wish_dir: Vector3, delta: float) -> void:
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	var speed := flat.length()
+	var drop := maxf(speed, stop_speed) * slide_friction * delta
+	var k := maxf(speed - drop, 0.0) / maxf(speed, 0.001)
+	velocity.x *= k
+	velocity.z *= k
+	# Steer by turning the velocity toward where you hold, keeping its size.
+	if wish_dir.length() > 0.1 and speed > 0.5:
+		var turned := flat.normalized().slerp(wish_dir, minf(2.0 * delta, 1.0)) * speed * k
+		velocity.x = turned.x
+		velocity.z = turned.z
+	var n := get_floor_normal()
+	var downhill := Vector3.DOWN - n * n.dot(Vector3.DOWN)
+	velocity += downhill * gravity * delta
+
+
+func is_sliding() -> bool:
+	return _sliding
+
+
 ## Source's friction curve: linear in speed, but with a floor so you actually
 ## come to a stop instead of asymptoting.
 func _apply_friction(delta: float) -> void:
@@ -491,6 +541,8 @@ func _apply_friction(delta: float) -> void:
 
 
 func _update_camera(strafe_input: float, delta: float) -> void:
+	_cam_pivot.position.y = move_toward(_cam_pivot.position.y,
+		1.6 - (slide_cam_drop if _sliding else 0.0), delta * 6.0)
 	var speed := get_horizontal_speed()
 	_best_speed = maxf(_best_speed, speed)
 	var t := clampf(speed / fov_max_speed, 0.0, 1.0)
@@ -880,6 +932,11 @@ func get_hit_fx() -> float:
 
 
 ## 1 right after a dash, decaying to 0. For camera and UI feedback.
+## A punch of FOV and shake for boosts (breach walls).
+func boost_fx(amount := 1.0) -> void:
+	_dash_fx = maxf(_dash_fx, amount)
+
+
 func get_dash_fx() -> float:
 	return _dash_fx
 

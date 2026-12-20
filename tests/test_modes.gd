@@ -19,6 +19,7 @@ func _ready() -> void:
 	await _check_arcade_ends()
 	await _check_distance()
 	await _check_multiplier()
+	await _check_slide()
 
 	print("")
 	if _failures.is_empty():
@@ -154,3 +155,28 @@ func _check_multiplier() -> void:
 	print("  gold multiplier: x%d at rest, x%d at 60 m/s" % [slow, fast])
 	if slow != 1 or fast <= slow:
 		_failures.append("multiplier does not scale with speed (%d -> %d)" % [slow, fast])
+
+
+## Shift at speed on a floor slides: speed holds far longer than a walk-stop,
+## and the camera drops.
+func _check_slide() -> void:
+	_main._arcade = false
+	_main._start_run()
+	for i in 30:
+		await get_tree().physics_frame
+	var keep := func(press: bool) -> float:
+		_player.respawn(0)
+		for i in 10:
+			await get_tree().physics_frame
+		_player.velocity = -_player.global_basis.z * 15.0
+		if press:
+			Input.action_press("sprint")
+		for i in 60:
+			await get_tree().physics_frame
+		Input.action_release("sprint")
+		return _player.get_horizontal_speed()
+	var walked: float = await keep.call(false)
+	var slid: float = await keep.call(true)
+	print("  slide: speed after 0.5 s -- walking %.1f, sliding %.1f m/s" % [walked, slid])
+	if slid < 12.0 or slid < walked + 4.0:
+		_failures.append("sliding did not hold speed (%.1f vs %.1f walking)" % [slid, walked])

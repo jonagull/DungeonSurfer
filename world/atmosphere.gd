@@ -27,7 +27,8 @@ const DEEP := {
 }
 
 @export var lightning_every := Vector2(7.0, 15.0)
-## Rain particles and rain sound. Toggled from the Esc menu. Lightning stays.
+## The storm: rain, its sound, lightning and thunder. Toggled from the Esc
+## menu ("Weather"). Off, the castle top is just overcast.
 var rain_enabled := true
 
 var player: SurfPlayer
@@ -117,7 +118,7 @@ func _process(delta: float) -> void:
 	_rain.emitting = rain > 0.02
 	_rain.amount_ratio = rain
 
-	_lightning(delta, wet)
+	_lightning(delta, wet if rain_enabled else 0.0)
 	_flash = maxf(_flash - delta * 6.0, 0.0)
 	_apply(_depth)
 
@@ -135,6 +136,8 @@ func _process(delta: float) -> void:
 
 
 func _lightning(delta: float, wet: float) -> void:
+	if wet <= 0.0:
+		_thunder_in = -1.0
 	if _thunder_in > 0.0:
 		_thunder_in -= delta
 		if _thunder_in <= 0.0:

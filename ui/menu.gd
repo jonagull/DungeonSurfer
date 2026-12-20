@@ -123,7 +123,7 @@ func _build() -> void:
 	var atmosphere: Node = main.get_node_or_null("Atmosphere") if main != null else null
 	if atmosphere != null:
 		rain_toggle = CheckButton.new()
-		rain_toggle.text = "Rain"
+		rain_toggle.text = "Weather  (rain, lightning, thunder)"
 		rain_toggle.button_pressed = atmosphere.rain_enabled
 		rain_toggle.toggled.connect(func(on: bool) -> void: atmosphere.rain_enabled = on)
 		box.add_child(rain_toggle)

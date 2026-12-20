@@ -409,6 +409,20 @@ func _wave(piece: Node3D, d: float) -> void:
 		var along := _loot_rng.randf_range(0.35, 0.65) * length
 		_chest(piece, ridden.surface_point(along, ramp_width * 0.45, 2.0))
 
+	# Floating chests: hung in the air over the channel, a jump off one face
+	# toward the other. Rarer than face chests, and they pull you in further.
+	if _count > 4 and _loot_rng.randf() < 0.14:
+		var along := _loot_rng.randf_range(0.3, 0.7) * length
+		var mid := (ridden as SurfCurvedRamp).centre_point(along)
+		var rise := ramp_width * sin(deg_to_rad(ramp_angle))
+		var lift := rise * _loot_rng.randf_range(0.55, 0.85)
+		if ridge:
+			lift = rise + 6.0
+		_chest(piece, mid + Vector3.UP * lift)
+		var floater := piece.get_child(-1) as Chest
+		floater.magnet_range = 12.0
+		floater.add_to_group("floating_chest")
+
 	if _count == 2:
 		_roof_z = z
 	_canyon(piece, ramps, length, depth_at(y))

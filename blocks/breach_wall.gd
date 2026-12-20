@@ -19,7 +19,7 @@ const CHUNK := 3.2
 @export var height := 34.0
 @export var hole := Vector2(0, 14)
 @export var hole_radius := 8.0
-@export var boost := 5.0
+@export var boost := 12.0
 @export var smash_drain := 0.12
 @export var tint := Color(0.42, 0.40, 0.42)
 
@@ -59,12 +59,13 @@ func _threaded() -> void:
 	var flat := Vector3(_player.velocity.x, 0.0, _player.velocity.z)
 	if flat.length() > 1.0:
 		_player.velocity += flat.normalized() * boost
-	_player.shake(0.25)
+	_player.shake(0.4)
+	_player.boost_fx(1.6)
 	if _player.arsenal() != null:
 		_player.arsenal().add_xp(5)
 	var announcer := get_tree().get_first_node_in_group("announcer")
 	if announcer != null:
-		announcer.announce("THREADED!", Color(0.5, 1.0, 0.6))
+		announcer.announce("THREADED!  +SPEED", Color(0.5, 1.0, 0.6))
 	Sfx.play(self, "kill", -2.0, 1.8)
 
 

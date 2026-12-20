@@ -33,6 +33,7 @@ func _ready() -> void:
 		_check_bottom_below_track(level, s)
 		_check_descent(level, s)
 		_check_roof_clear(level, s)
+		_check_floating_chests(level, s)
 		await _check_checkpoints_catch(player, course, s)
 	await _check_drop_respawns(player, course)
 	await _check_no_snags(player, course)
@@ -383,3 +384,25 @@ func _check_roof_clear(level: SurfEndless, s: int) -> void:
 	print("seed %d: %d roof slabs, closest wave edge %.1f m below a roof" % [s, slabs, worst])
 	if worst < 20.0:
 		_failures.append("seed %d: the roof comes within %.1f m of a wave" % [s, worst])
+
+
+## Floating chests turn up, hang above the channel floor, and never sit in
+## the roof.
+func _check_floating_chests(level: SurfEndless, s: int) -> void:
+	var found := 0
+	for piece in level.get_children():
+		for c in piece.get_children():
+			if not c.is_in_group("floating_chest"):
+				continue
+			found += 1
+			var y: float = (c as Node3D).position.y
+			var floor_y: float = level._profile_y(piece.get_meta("profile"), (c as Node3D).position.z)
+			if y < floor_y + 5.0:
+				_failures.append("seed %d: floating chest at the channel floor" % s)
+			for r in piece.find_children("*", "MeshInstance3D", false, false):
+				if r.get_meta("roof", false) and absf(r.position.z - c.position.z) < 12.0 \
+						and r.position.y - 3.0 < y:
+					_failures.append("seed %d: floating chest inside the roof" % s)
+	print("seed %d: %d floating chests" % [s, found])
+	if found == 0:
+		_failures.append("seed %d: no floating chests in a long track" % s)
