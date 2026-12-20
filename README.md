@@ -353,6 +353,16 @@ ends the run and restarts it on the same seed; off, a fall sends you to the last
 checkpoint and the run ends on a 3-minute clock (`arcade_run_seconds`). Best
 scores are saved per map.
 
+**Health** (`player.gd`): 100 HP. Arrows take 8, a wisp touch 12 (elites
+24), a bomber blast 20, smashing a breach wall 5. Hits within 0.2 s count once.
+It regenerates 3/s after 5 s unhit, and each level-up heals 20. Running out
+costs the same as a fall (`died` signal, handled in `main.gd`). You start with
+no auto weapon; the first level-up offers one.
+
+`./run.sh bench` rides Endless with every weapon maxed and prints frame cost.
+Lights past 170 m and small props past 320 m are not drawn, the track builds
+one piece per tick, and kills drop at most two coins (same gold).
+
 The clock starts when you leave the start (on Endless, when you pass under the
 gate), not while you stand in the courtyard. That is also when an **attempt**
 counts. The **Hall of Runs** board on the courtyard's left wall shows attempts,

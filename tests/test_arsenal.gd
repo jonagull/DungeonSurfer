@@ -79,7 +79,7 @@ func _check_level_up() -> void:
 	# The level-up screen takes the first card itself when headless.
 	for tick in 5:
 		await get_tree().process_frame
-	var took := a.levels.size() > 1 or a.weapon_level("bolt") > 1 \
+	var took := a.levels.size() > 0 \
 		or _player.inventory().order.size() > items_before
 	print("  level up: LV %d, pending %d, picked: %s" % [a.level, a.pending, str(took)])
 	if a.level != 2:

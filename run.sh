@@ -40,5 +40,10 @@ case "${1:-play}" in
 			"$GODOT" --headless --path . "res://$t.tscn" --quit-after 400000
 		done
 		;;
-	*) echo "usage: $0 [play|edit|test|bake [--force]|art]" >&2; exit 2 ;;
+	bench)
+		# Rides Endless fast with every weapon maxed; prints per-second CPU
+		# cost and what is alive. BENCH_OFF="weapons swarm goblins" to compare.
+		exec "$GODOT" --headless --path . res://tools/bench.tscn
+		;;
+	*) echo "usage: $0 [play|edit|test|bench|bake [--force]|art]" >&2; exit 2 ;;
 esac

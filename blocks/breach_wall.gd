@@ -69,7 +69,7 @@ func _threaded() -> void:
 
 
 func _smash(at: Vector3) -> void:
-	_player.take_hit(smash_drain)
+	_player.take_hit(smash_drain, 5.0)
 	_player.shake(0.7)
 	Sfx.play(self, "thunder", -4.0, 2.2)
 	var host := get_tree().current_scene if get_tree().current_scene != null else get_tree().root

@@ -10,6 +10,8 @@ class_name GoblinArrow
 
 ## Fraction of horizontal speed removed on a hit.
 @export var speed_drain := 0.22
+## Health taken per arrow.
+@export var damage := 8.0
 @export var speed := 48.0
 @export var lifetime := 7.0
 
@@ -33,5 +35,5 @@ func _on_body_entered(body: Node3D) -> void:
 	if body is GoblinArcher:
 		return
 	if body is SurfPlayer:
-		(body as SurfPlayer).take_hit(speed_drain)
+		(body as SurfPlayer).take_hit(speed_drain, damage)
 	queue_free()

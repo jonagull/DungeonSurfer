@@ -50,7 +50,9 @@ func _ready() -> void:
 
 
 func reset() -> void:
-	levels = {"bolt": 1}
+	# Nothing automatic at the start: you fight with your staff or shotgun
+	# until the first level-up offers a weapon.
+	levels = {}
 	xp = 0
 	level = 1
 	pending = 0
@@ -74,6 +76,8 @@ func add_xp(amount: int) -> void:
 		xp -= xp_needed()
 		level += 1
 		pending += 1
+		if _player != null:
+			_player.heal(_player.level_up_heal)
 		leveled_up.emit()
 	changed.emit()
 
@@ -167,6 +171,7 @@ func _physics_process(delta: float) -> void:
 		return
 	for id: String in levels:
 		_timers[id] = float(_timers.get(id, 0.0)) - delta
+	_scan()
 	_tick_bolt()
 	_tick_orbit(delta)
 	_tick_nova()
@@ -182,21 +187,36 @@ func _ready_to_fire(id: String, cooldown: float) -> bool:
 	return true
 
 
-## Live enemies within `reach`, nearest first.
-func _targets(reach: float) -> Array[Node3D]:
+## Every live enemy in range of any weapon, nearest first, as [dist, node].
+## Built once per tick: with five weapons each scanning and sorting the whole
+## group on its own, a big crowd cost several milliseconds a tick.
+var _near: Array = []
+const SCAN_RANGE := 160.0
+
+
+func _scan() -> void:
+	_near.clear()
 	var here := _player.global_position
-	var found: Array = []
+	var r2 := SCAN_RANGE * SCAN_RANGE
 	for node in get_tree().get_nodes_in_group("enemies"):
 		var e := node as Node3D
 		if e == null or not is_instance_valid(e) or e.get("_dying") == true:
 			continue
-		var d := here.distance_to(e.global_position)
-		if d < reach:
-			found.append([d, e])
-	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		var d2 := here.distance_squared_to(e.global_position)
+		if d2 < r2:
+			_near.append([sqrt(d2), e])
+	_near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+
+
+## Live enemies within `reach`, nearest first.
+func _targets(reach: float) -> Array[Node3D]:
 	var out: Array[Node3D] = []
-	for f in found:
-		out.append(f[1])
+	for f in _near:
+		if f[0] >= reach:
+			break
+		var e := f[1] as Node3D
+		if is_instance_valid(e) and e.get("_dying") != true:
+			out.append(e)
 	return out
 
 
@@ -343,7 +363,7 @@ func _tick_trail(delta: float) -> void:
 		_patches.append([patch.global_position, 1.2 + 0.4 * l, patch])
 	if _patches.is_empty():
 		return
-	var enemies := get_tree().get_nodes_in_group("enemies")
+	var enemies := _targets(SCAN_RANGE)
 	for i in range(_patches.size() - 1, -1, -1):
 		var p: Array = _patches[i]
 		p[1] = float(p[1]) - delta
@@ -354,9 +374,8 @@ func _tick_trail(delta: float) -> void:
 			continue
 		(mesh.material_override as StandardMaterial3D).albedo_color.a = minf(0.75, float(p[1]))
 		var at: Vector3 = p[0]
-		for node in enemies:
-			var e := node as Node3D
-			if e == null or not is_instance_valid(e) or e.get("_dying") == true:
+		for e in enemies:
+			if not is_instance_valid(e) or e.get("_dying") == true:
 				continue
 			# A column, not a disc: wisps chasing you fly a little above it.
 			var off := e.global_position - at

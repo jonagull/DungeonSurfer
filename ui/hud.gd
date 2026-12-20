@@ -30,6 +30,10 @@ var _flow_label: Label
 var _popup_label: Label
 var _popup_tween: Tween
 var _strafe_label: Label
+var _hp_bg: ColorRect
+var _hp_bar: ColorRect
+var _hp_label: Label
+const HP_WIDTH := 300.0
 
 
 func _ready() -> void:
@@ -130,6 +134,23 @@ func _ready() -> void:
 	_popup_label.modulate.a = 0.0
 	hide_score()
 
+	# Health, bottom left.
+	_hp_bg = ColorRect.new()
+	_hp_bg.color = Color(0, 0, 0, 0.45)
+	_hp_bg.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_hp_bg.position = Vector2(24, -46)
+	_hp_bg.size = Vector2(HP_WIDTH, 16)
+	_hp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child.call_deferred(_hp_bg)
+	_hp_bar = ColorRect.new()
+	_hp_bar.color = Color(0.85, 0.2, 0.18)
+	_hp_bar.size = Vector2(HP_WIDTH, 16)
+	_hp_bg.add_child(_hp_bar)
+	_hp_label = _label(18, Color(1, 1, 1, 0.8))
+	_hp_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_hp_label.position = Vector2(24, -72)
+	_hp_label.size = Vector2(HP_WIDTH, 24)
+
 	_best_label = _label(18, Color(1, 1, 1, 0.45))
 	_best_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_best_label.position = Vector2(-260, 20)
@@ -156,6 +177,12 @@ func _process(_delta: float) -> void:
 		return
 	if course != null:
 		_map_label.text = "%s  --  %s" % [course.map_name(), course.map_blurb()]
+	var hp := player.health / player.max_health
+	_hp_bar.size.x = HP_WIDTH * hp
+	# Pulses when low, so you notice without looking.
+	_hp_bar.color = Color(0.85, 0.2, 0.18).lerp(Color(1.0, 0.55, 0.5),
+		(0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012)) if hp < 0.3 else 0.0)
+	_hp_label.text = "HP  %d / %d" % [ceili(player.health), int(player.max_health)]
 	var speed := player.get_horizontal_speed()
 	_speed_lines.set_speed(speed, not player.is_on_floor())
 	_hit_flash.color.a = player.get_hit_fx() * 0.28

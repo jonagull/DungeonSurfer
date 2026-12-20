@@ -26,6 +26,9 @@ const CHEST := preload("res://blocks/chest.tscn")
 var home := Vector3.ZERO
 var axis := Vector3.RIGHT
 @export var hit_drain := 0.1
+## Health taken by touching one, and by a bomber's blast.
+@export var touch_damage := 12.0
+@export var blast_damage := 20.0
 @export var coin_drop := 2
 @export var hp := 1
 ## Bomber: blows up this close to you, and its blast reaches this far.
@@ -78,7 +81,7 @@ func _physics_process(delta: float) -> void:
 		_explode(true)
 		return
 	if dist < 1.8 * scale.x:
-		_player.take_hit(hit_drain * (2.0 if kind == "elite" else 1.0))
+		_player.take_hit(hit_drain * (2.0 if kind == "elite" else 1.0), touch_damage * (2.0 if kind == "elite" else 1.0))
 		_vanish()
 		return
 	if not _home_set:
@@ -148,7 +151,7 @@ func _explode(on_player: bool) -> void:
 		away.y = 0.0
 		away = away.normalized() if away.length() > 0.1 else Vector3.RIGHT
 		_player.velocity += away * knockback + Vector3.UP * 7.0
-		_player.take_hit(0.08)
+		_player.take_hit(0.08, blast_damage)
 		_player.shake(1.0)
 	elif _player != null:
 		_player.shake(0.4)

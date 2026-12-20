@@ -37,7 +37,7 @@ const STONE_DEEP := Color(0.46, 0.40, 0.35)
 ## Pieces are built this far ahead of the player and freed this far behind.
 ## ponytail: float32 world coords, fine to ~50 km of track; add origin
 ## shifting if runs ever get that long.
-@export var build_ahead := 1500.0
+@export var build_ahead := 1100.0
 @export var keep_behind := 400.0
 ## How far below the lowest nearby surface counts as falling off.
 @export var fall_margin := 15.0
@@ -172,7 +172,9 @@ func _physics_process(_delta: float) -> void:
 	if player == null:
 		return
 	var tz := track_z(player.global_position)
-	_extend(tz + build_ahead)
+	# One piece per tick: building several in one frame was a hitch. Unless
+	# the track is running short (a teleport), then catch up at once.
+	_extend(tz + build_ahead, 1 if _end_z > tz + build_ahead * 0.5 else 1 << 30)
 	while _cur > 0 and float(_pieces[0].get_meta("end_z")) < tz - keep_behind:
 		_pieces.pop_front().queue_free()
 		_cur -= 1
@@ -245,8 +247,15 @@ func kill_height(p: Vector3) -> float:
 	return low - fall_margin if low < INF else -INF
 
 
-func _extend(to_z: float) -> void:
-	while _end_z < to_z:
+## Far props are not drawn and far lights not shaded; the fog and the dark
+## hide them anyway, and ~2 km of track used to be lit and drawn at once.
+const PROP_RANGE := 320.0
+const LIGHT_RANGE := 170.0
+
+
+func _extend(to_z: float, budget := 1 << 30) -> void:
+	while _end_z < to_z and budget > 0:
+		budget -= 1
 		_count += 1
 		var piece := Node3D.new()
 		piece.name = "Piece%d" % _count
@@ -265,6 +274,21 @@ func _extend(to_z: float) -> void:
 			_wave(piece, d)
 		piece.set_meta("end_z", _end_z)
 		_pieces.append(piece)
+		_cull(piece)
+
+
+func _cull(piece: Node3D) -> void:
+	for light in piece.find_children("*", "Light3D", true, false):
+		var l := light as Light3D
+		l.distance_fade_enabled = true
+		l.distance_fade_begin = LIGHT_RANGE
+		l.distance_fade_length = 40.0
+	for m in piece.find_children("*", "GeometryInstance3D", true, false):
+		var g := m as GeometryInstance3D
+		if g is MeshInstance3D and (g as MeshInstance3D).get_aabb().size.length() < 25.0:
+			g.visibility_range_end = PROP_RANGE
+			g.visibility_range_end_margin = 30.0
+			g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 
 
 ## The lowest surface line of a piece, as (z, y) points in increasing z. Used

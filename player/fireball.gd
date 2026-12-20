@@ -76,13 +76,13 @@ func _physics_process(delta: float) -> void:
 ## Kill the first enemy within reach. Distance rather than overlap, so a fast
 ## projectile cannot skip past a goblin between two physics ticks.
 func _check_enemies() -> bool:
+	var r2 := enemy_radius * enemy_radius
 	for node in get_tree().get_nodes_in_group("enemies"):
 		var enemy := node as Node3D
 		if enemy == null or not is_instance_valid(enemy):
 			continue
-		if enemy in _hit:
-			continue
-		if global_position.distance_to(enemy.global_position + Vector3(0, 0.9, 0)) < enemy_radius:
+		if global_position.distance_squared_to(enemy.global_position + Vector3(0, 0.9, 0)) < r2 \
+				and not enemy in _hit:
 			_hit.append(enemy)
 			_kill(enemy)
 			if pierce > 0:

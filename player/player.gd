@@ -5,6 +5,19 @@ class_name SurfPlayer
 ## The player does NOT decide what happens next -- in story mode that is a
 ## respawn, in arcade mode it ends the run -- so the rule lives in main.gd.
 signal fell
+## Health ran out. Same deal as `fell`: main.gd decides what that costs.
+signal died
+
+## Health. Arrows, wisps and bomber blasts take it; it creeps back after a
+## few seconds without a hit, and each level-up heals a chunk.
+@export var max_health := 100.0
+@export var regen_delay := 5.0
+@export var regen_per_second := 3.0
+@export var level_up_heal := 20.0
+## A volley of arrows landing in one tick counts once.
+@export var hit_grace := 0.2
+var health := 100.0
+var _since_hit := 99.0
 
 ## Quake/Source-style movement controller tuned for surfing.
 ##
@@ -303,6 +316,9 @@ func _physics_process(delta: float) -> void:
 	_dash_timer = maxf(_dash_timer - delta, 0.0)
 	_dash_fx = maxf(_dash_fx - delta * 2.5, 0.0)
 	_hit_fx = maxf(_hit_fx - delta * 1.6, 0.0)
+	_since_hit += delta
+	if _since_hit > regen_delay and health < max_health:
+		health = minf(health + regen_per_second * delta, max_health)
 	if is_on_floor() or is_on_wall():
 		_air_time = 0.0
 		_dash_ready = true
@@ -550,6 +566,15 @@ func _set_third_person(on: bool) -> void:
 		_model.transform = Transform3D.IDENTITY
 
 
+func heal_full() -> void:
+	health = max_health
+	_since_hit = 99.0
+
+
+func heal(amount: float) -> void:
+	health = minf(health + amount, max_health)
+
+
 func respawn(index: int) -> void:
 	_checkpoint = index
 	if course != null and index < course.checkpoints.size():
@@ -680,8 +705,15 @@ func _fire_pellets(host: Node, muzzle: Vector3, dir: Vector3) -> void:
 ## Speed is the resource the whole game runs on -- lose enough and you slide off
 ## the ramp by yourself -- so draining it is punishment and threat at once, and
 ## it never yanks control away the way a stun or a knockback would.
-func take_hit(fraction: float) -> void:
+## `fraction` of your speed is lost; `damage` comes off your health.
+func take_hit(fraction: float, damage := 0.0) -> void:
 	fraction *= pow(0.75, item("thick_robe"))
+	if damage > 0.0 and _since_hit >= hit_grace and health > 0.0:
+		_since_hit = 0.0
+		health -= damage * pow(0.75, item("thick_robe"))
+		if health <= 0.0:
+			health = 0.0
+			died.emit()
 	velocity.x *= 1.0 - fraction
 	velocity.z *= 1.0 - fraction
 	_hit_fx = 1.0
@@ -817,6 +849,7 @@ func get_kills() -> int:
 ## Cleared at the start of a run, not on a checkpoint respawn -- dying to a
 ## goblin should cost you progress, not your whole purse.
 func reset_score() -> void:
+	heal_full()
 	_coins = 0
 	_kills = 0
 	_distance = 0.0

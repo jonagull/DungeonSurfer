@@ -21,7 +21,7 @@ class_name Coin
 @export var gravity := 22.0
 ## How long it arcs before it stops falling and hovers.
 @export var arc_time := 0.7
-@export var lifetime := 25.0
+@export var lifetime := 12.0
 
 var velocity := Vector3.ZERO
 
@@ -87,11 +87,14 @@ func _collect() -> void:
 ## Throw a coin out from a point with some spread.
 static func burst(host: Node, at: Vector3, count: int, worth: int = 1) -> void:
 	var scene: PackedScene = load("res://blocks/coin.tscn")
-	for i in count:
+	# Same gold in fewer coins: a crowd killed at once threw hundreds of them.
+	var total := count * worth
+	var n := mini(count, 2)
+	for i in n:
 		var coin: Coin = scene.instantiate()
 		host.add_child(coin)
-		coin.value = worth
+		coin.value = total / n + (total % n if i == 0 else 0)
 		coin.global_position = at
-		var angle := TAU * float(i) / float(count) + randf() * 0.6
+		var angle := TAU * float(i) / float(n) + randf() * 0.6
 		coin.velocity = Vector3(cos(angle), 0.0, sin(angle)) * randf_range(3.0, 7.0)
 		coin.velocity.y = randf_range(6.0, 10.0)

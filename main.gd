@@ -64,6 +64,7 @@ func _ready() -> void:
 	# fresh run.
 	_course.level_changed.connect(_start_run)
 	_player.fell.connect(_on_player_fell)
+	_player.died.connect(_on_player_died)
 	_player.flow().scored.connect(func(points: int) -> void: _popup = points)
 	var sfx := Sfx.new()
 	sfx.name = "Sfx"
@@ -152,14 +153,24 @@ func _on_reached_goal() -> void:
 
 
 func _on_player_fell() -> void:
+	_lose("YOU FELL")
+
+
+## Health ran out: costs the same as a fall.
+func _on_player_died() -> void:
+	_lose("SLAIN")
+
+
+func _lose(title: String) -> void:
 	_player.flow().on_fall()
 	Sfx.play(self, "fall")
 	if not (_running and _arcade and fall_ends_run):
+		_player.heal_full()
 		_player.respawn(_player.get_checkpoint())
 		return
 	# Score the run, then start over straight away on the start platform --
 	# same seed, so the track you just learned is the one you retry.
-	_end_arcade_run("YOU FELL")
+	_end_arcade_run(title)
 	var title_screen: String = _hud.get_finish_text()
 	_start_run()
 	_hud.show_text(title_screen, true)

@@ -109,6 +109,25 @@ func _check_arcade_ends() -> void:
 		_failures.append("the fall score card never went away")
 	_main.fall_ends_run = true
 
+	# Health: hits take it, running out ends the run like a fall.
+	_main._start_run()
+	await get_tree().physics_frame
+	_player.take_hit(0.0, 30.0)
+	var hurt := _player.health
+	_player.take_hit(0.0, 999.0)   # inside the grace window: ignored
+	var graced := _player.health == hurt
+	await get_tree().create_timer(_player.hit_grace + 0.05).timeout
+	_player.take_hit(0.0, 999.0)
+	await get_tree().physics_frame
+	var slain: bool = "SLAIN" in _main._hud.get_finish_text() and _player.health == _player.max_health
+	print("  health: hit to %.0f, grace held: %s, slain restarts the run: %s" % [hurt, str(graced), str(slain)])
+	if hurt >= _player.max_health:
+		_failures.append("a hit with damage took no health")
+	if not graced:
+		_failures.append("two hits in one grace window both counted")
+	if not slain:
+		_failures.append("running out of health did not end and restart the run")
+
 
 func _check_distance() -> void:
 	_main._arcade = false
