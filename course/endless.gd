@@ -18,7 +18,6 @@ const DECOR := preload("res://blocks/decor.tscn")
 const SKIFF := preload("res://blocks/skiff.tscn")
 const CHEST := preload("res://blocks/chest.tscn")
 const BRAZIER := preload("res://art/brazier.glb")
-const ARCH := preload("res://art/arch.glb")
 const DIRECTOR := preload("res://course/director.gd")
 const BREACH := preload("res://blocks/breach_wall.gd")
 
@@ -60,7 +59,10 @@ var _rng := RandomNumberGenerator.new()
 ## the track a seed builds.
 var _loot_rng := RandomNumberGenerator.new()
 var _chests := 0
+## Camp props and camp goblins roll here too, for the same reason.
+var _camp_rng := RandomNumberGenerator.new()
 var _seed := 0
+var _board_text := ""
 var _pieces: Array[Node3D] = []
 var _count := 0
 ## Low edge of where the previous piece ended, and what it was.
@@ -118,6 +120,7 @@ func restart() -> void:
 	_roof_z = INF
 	_rng.seed = _seed
 	_loot_rng.seed = _seed * 7919 + 13
+	_camp_rng.seed = _seed * 104729 + 7
 	_chests = 0
 	_count = 0
 	_end_z = 0.0
@@ -134,6 +137,30 @@ func restart() -> void:
 		var director: Node3D = DIRECTOR.new()
 		director.name = "Swarm"
 		add_child(director)
+
+
+## main.gd hands the run stats over; they live on the courtyard wall. Each
+## line is "name|value": the halves go in the board's two columns.
+func show_stats(text: String) -> void:
+	_board_text = text
+	var names := get_node_or_null("Castle/RunBoard") as Label3D
+	var values := get_node_or_null("Castle/RunValues") as Label3D
+	if names == null or values == null:
+		return
+	var left := PackedStringArray()
+	var right := PackedStringArray()
+	for line in text.split("\n"):
+		var parts := line.split("|")
+		left.append(parts[0])
+		right.append(parts[1] if parts.size() > 1 else "")
+	names.text = "\n".join(left)
+	values.text = "\n".join(right)
+
+
+## The clock waits while you stand in the courtyard: a run begins when you
+## pass under the gate.
+func left_start(p: Vector3) -> bool:
+	return track_z(p) > 0.5
 
 
 func get_seed() -> int:
@@ -272,6 +299,7 @@ func _start_pad() -> void:
 	pad.size = Vector3(20.0, 3.0, 48.0)
 	pad.position = Vector3(start_x - 4.0, start_y, -24.0)
 	pad.color = STONE_TOP.darkened(0.15)
+	pad.cobble = true
 	add_child(pad)
 	_castle(start_x - 4.0, start_y)
 	checkpoints.append(Vector3(start_x + 2.0, start_y + 2.0, -10.0))
@@ -436,6 +464,7 @@ func _pad(piece: Node3D) -> void:
 	var pad: SurfPlatform = PLATFORM.instantiate()
 	pad.size = Vector3(width, 3.0, length)
 	pad.color = Color(0.62, 0.58, 0.52).lerp(Color(0.24, 0.2, 0.17), depth_at(top))
+	pad.cobble = true
 	pad.position = Vector3(cx, top, z + length * 0.5)
 	piece.add_child(pad)
 	_checkpoint(piece, Vector3(cx - width * 0.25, top + 2.0, z + 5.0))
@@ -448,6 +477,7 @@ func _pad(piece: Node3D) -> void:
 		piece.add_child(goblin)
 	if _count > 6 and _loot_rng.randf() < 0.25:
 		_chest(piece, Vector3(cx + _loot_rng.randf_range(-6.0, 6.0), top, z + length * 0.5))
+	_camp(piece, Vector3(cx, top, z), Vector2(width, length), false)
 
 	_end_z = z + length
 	_end_y = top - 22.0
@@ -569,6 +599,7 @@ func _tower(piece: Node3D, ramp: SurfRamp, along: float) -> void:
 	var pillar: SurfPlatform = PLATFORM.instantiate()
 	pillar.size = Vector3(6.0, 40.0, 6.0)
 	pillar.color = Color(0.36, 0.38, 0.42).lerp(Color(0.16, 0.14, 0.13), depth_at(top))
+	pillar.cobble = true
 	# Out square to the track, not along X: on a bending or turning wave X is
 	# not "away from the channel", and a pillar pushed along it can end up
 	# beside the riding line -- a wall to hit at speed.
@@ -641,21 +672,87 @@ func _brazier(at: Vector3) -> Node3D:
 	return torch
 
 
-## A castle arch spanning the channel at the start of some deep waves -- the
-## gateways down into the keep. Purely visual and too tall to touch.
+## A cobblestone arch spanning the channel at the start of some deep waves --
+## the gateways down into the keep. Square to the track, legs outside both
+## rims, crown well under the roof. Purely visual: no collision.
 func _arch(piece: Node3D, ramps: Array[SurfRamp], d: float) -> void:
 	if d < 0.3 or _count % 4 != 0:
 		return
-	var left := _outer_rim(ramps[0], 4.0)
-	var right := _outer_rim(ramps[-1], 4.0)
-	var cx: float = piece.get_meta("cx", 0.0)
-	# Wide enough for its legs to stand outside both top edges.
-	var span := maxf(absf(left.x - cx), absf(right.x - cx)) * 2.0 + 10.0
-	var arch: Node3D = ARCH.instantiate()
-	var k := span / 12.6
-	arch.scale = Vector3(k, k, k * 0.6)
-	arch.position = Vector3(cx, minf(left.y, right.y) - 20.0, left.z)
+	var along := 6.0
+	var curved := ramps[0] as SurfCurvedRamp
+	var c := curved.centre_point(along)
+	var run := curved.centre_point(along + 3.0) - curved.centre_point(along - 3.0)
+	run.y = 0.0
+	if run.length() < 0.01:
+		run = Vector3(0, 0, 1)
+	run = run.normalized()
+	var across := Vector3(run.z, 0.0, -run.x)
+	var half := 0.0
+	var low := INF
+	var high := -INF
+	for r in ramps:
+		var rim := _outer_rim(r, along)
+		half = maxf(half, absf((rim - c).dot(across)))
+		low = minf(low, rim.y)
+		high = maxf(high, r.edge_point(along).y)
+	half += 6.0
+	# Same clearance rule as the roof: the crown stays under it.
+	var roof_up := lerpf(55.0, 26.0, d)
+	var spring := high + 4.0
+	var rise := clampf(roof_up - 8.0, 10.0, half)
+	var tint := Color(0.42, 0.40, 0.40).lerp(Color(0.20, 0.17, 0.15), d)
+	var arch := stone_arch(half * 2.0, spring - (low - 20.0), rise, 5.0, tint)
+	arch.transform = Transform3D(Basis.looking_at(-run, Vector3.UP), Vector3(c.x, low - 20.0, c.z))
 	piece.add_child(arch)
+
+
+## A cobblestone arch, built from blocks: two piers and a ring of voussoirs
+## on an ellipse, keystone on top. Origin at the base centre, opening along
+## local Z. `span` is pier centre to pier centre, `leg` the pier height (the
+## springing line), `rise` how far the crown climbs above it.
+static func stone_arch(span: float, leg: float, rise: float, thick: float, tint: Color) -> Node3D:
+	var arch := Node3D.new()
+	arch.name = "Arch"
+	var mat := Cobble.material(tint)
+	var dark := Cobble.material(tint.darkened(0.25))
+	var r := span * 0.5
+	var w := clampf(span * 0.08, 2.0, 6.0)
+	for side: float in [-1.0, 1.0]:
+		var pier := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(w, leg, thick)
+		pier.mesh = box
+		pier.material_override = mat
+		pier.position = Vector3(side * r, leg * 0.5, 0.0)
+		arch.add_child(pier)
+		# A cap stone where the arch springs.
+		var cap := MeshInstance3D.new()
+		var capbox := BoxMesh.new()
+		capbox.size = Vector3(w * 1.3, w * 0.35, thick * 1.2)
+		cap.mesh = capbox
+		cap.material_override = dark
+		cap.position = Vector3(side * r, leg, 0.0)
+		arch.add_child(cap)
+	var n := clampi(int(PI * r / 3.5), 9, 31)
+	if n % 2 == 0:
+		n += 1
+	for i in n:
+		var t0 := PI * i / n
+		var t1 := PI * (i + 1) / n
+		var a := Vector3(r * cos(t0), leg + rise * sin(t0), 0.0)
+		var b := Vector3(r * cos(t1), leg + rise * sin(t1), 0.0)
+		var key := i == n / 2
+		var block := MeshInstance3D.new()
+		var vb := BoxMesh.new()
+		var depth := w * (1.25 if key else 1.0)
+		vb.size = Vector3((b - a).length() + 0.4, depth, thick * (1.12 if key else 1.0))
+		block.mesh = vb
+		block.material_override = dark if key or i % 3 == 0 else mat
+		var dir := (b - a).normalized()
+		var up := Vector3(-dir.y, dir.x, 0.0)
+		block.transform = Transform3D(Basis(dir, up, Vector3(0, 0, 1)), (a + b) * 0.5 + up * depth * 0.5)
+		arch.add_child(block)
+	return arch
 
 
 ## Luck climbs with the run: chests deep in the dungeon roll better.
@@ -681,6 +778,7 @@ func _arena(piece: Node3D, d: float) -> void:
 	var pad: SurfPlatform = PLATFORM.instantiate()
 	pad.size = Vector3(width, 3.0, length)
 	pad.color = Color(0.55, 0.42, 0.36).lerp(Color(0.24, 0.16, 0.13), depth_at(top))
+	pad.cobble = true
 	pad.position = Vector3(cx, top, z + length * 0.5)
 	piece.add_child(pad)
 	_checkpoint(piece, Vector3(cx - width * 0.3, top + 2.0, z + 5.0))
@@ -694,11 +792,254 @@ func _arena(piece: Node3D, d: float) -> void:
 			z + _rng.randf_range(14.0, length - 4.0))
 		piece.add_child(goblin)
 	_chest(piece, Vector3(cx, top, z + length - 8.0))
+	_camp(piece, Vector3(cx, top, z), Vector2(width, length), true)
 	_end_z = z + length
 	_end_y = top - 22.0
 	_prev = "pad"
 	_mark(piece, PackedVector2Array([Vector2(z, top), Vector2(z + length, top)]))
 	piece.set_meta("line", PackedVector3Array([Vector3(cx, top, z), Vector3(cx, top, z + length)]))
+
+
+## Dress a pad as a goblin camp: a campfire with goblins round it, tents and
+## crates along the sides, and on a big pad a hut at the back. All scenery, no
+## collision, kept to the edges so the line through the middle stays open.
+## Rolls on _camp_rng, so camps never change the track a seed builds.
+## `at` is the pad's front-centre on its top face, `size` its width and length.
+func _camp(piece: Node3D, at: Vector3, size: Vector2, big: bool) -> void:
+	var camp := Node3D.new()
+	camp.name = "Camp"
+	camp.add_to_group("camp")
+	camp.position = at
+	piece.add_child(camp)
+	var rng := _camp_rng
+	var hw := size.x * 0.5
+	var depth := depth_at(at.y)
+	var hide_col := Color(0.46, 0.33, 0.20).lerp(Color(0.30, 0.20, 0.13), depth)
+	var cloth := [Color(0.55, 0.20, 0.14), Color(0.42, 0.36, 0.22), Color(0.30, 0.34, 0.22)]
+	if big:
+		# Fire in the middle of the far half, where you land and fight.
+		var fire_at := Vector3(rng.randf_range(-6.0, 6.0), 0.0, size.y * rng.randf_range(0.45, 0.6))
+		camp.add_child(_campfire(fire_at, 1.4))
+		# Tents in two rows along the side edges.
+		for side: float in [-1.0, 1.0]:
+			var n := 2 + rng.randi() % 2
+			for i in n:
+				var z := lerpf(16.0, size.y - 14.0, (i + rng.randf_range(0.2, 0.8)) / n)
+				var tent := _tent(rng.randf_range(4.5, 6.0), cloth[rng.randi() % cloth.size()], hide_col)
+				tent.position = Vector3(side * (hw - 6.0 - rng.randf_range(0.0, 3.0)), 0.0, z)
+				tent.rotation.y = side * PI * 0.5 + rng.randf_range(-0.4, 0.4)
+				camp.add_child(tent)
+		# The chief's hut in a back corner.
+		var corner := -1.0 if rng.randf() < 0.5 else 1.0
+		var hut := _hut(hide_col)
+		hut.position = Vector3(corner * (hw - 9.0), 0.0, size.y - 10.0)
+		hut.rotation.y = -corner * 0.6
+		camp.add_child(hut)
+		for i in 5:
+			var crate := _crate(rng.randf_range(1.2, 2.0))
+			crate.position = Vector3(rng.randf_range(-1.0, 1.0) * (hw - 3.0), 0.0, rng.randf_range(10.0, size.y - 4.0))
+			crate.rotation.y = rng.randf() * TAU
+			if absf(crate.position.x) < hw * 0.4:
+				crate.position.x = signf(crate.position.x + 0.01) * hw * 0.4
+			camp.add_child(crate)
+		# Banner poles at the front corners: you see the camp coming.
+		for side: float in [-1.0, 1.0]:
+			camp.add_child(_pole(Vector3(side * (hw - 2.0), 0.0, 3.0), cloth[0], hide_col))
+		# The extra crowd sits round the fire.
+		var ring := 3 + rng.randi() % 3
+		for i in ring:
+			var a := TAU * i / ring + rng.randf_range(-0.3, 0.3)
+			var goblin: Node3D = GOBLIN.instantiate()
+			goblin.position = at + fire_at + Vector3(cos(a), 0.0, sin(a)) * rng.randf_range(4.0, 6.0)
+			piece.add_child(goblin)
+	else:
+		# A little lookout camp: a fire, a tent and some crates off to one side.
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		var fire_at := Vector3(side * (hw - 6.0), 0.0, size.y * 0.5)
+		camp.add_child(_campfire(fire_at, 1.0))
+		var tent := _tent(4.0, cloth[rng.randi() % cloth.size()], hide_col)
+		tent.position = Vector3(-side * (hw - 4.5), 0.0, size.y * rng.randf_range(0.3, 0.7))
+		tent.rotation.y = -side * PI * 0.5
+		camp.add_child(tent)
+		for i in 2:
+			var crate := _crate(rng.randf_range(1.0, 1.6))
+			crate.position = fire_at + Vector3(side * 2.5, 0.0, (i - 0.5) * 6.0)
+			crate.rotation.y = rng.randf() * TAU
+			camp.add_child(crate)
+		if rng.randf() < 0.6:
+			var goblin: Node3D = GOBLIN.instantiate()
+			goblin.position = at + fire_at + Vector3(-side * 3.0, 0.0, rng.randf_range(-2.0, 2.0))
+			piece.add_child(goblin)
+
+
+func _campfire(at: Vector3, s: float) -> Node3D:
+	var fire := Node3D.new()
+	fire.name = "Campfire"
+	fire.position = at
+	var wood := _flat(Color(0.28, 0.17, 0.10))
+	# A ring of stones and crossed logs.
+	for i in 8:
+		var a := TAU * i / 8.0
+		var stone := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.7, 0.45, 0.6) * s
+		stone.mesh = box
+		stone.material_override = _stone(Color(0.35, 0.34, 0.33))
+		stone.position = Vector3(cos(a), 0.2, sin(a)) * 1.5 * s
+		stone.rotation.y = -a
+		fire.add_child(stone)
+	for i in 3:
+		var branch := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.18 * s
+		cyl.bottom_radius = 0.18 * s
+		cyl.height = 2.2 * s
+		branch.mesh = cyl
+		branch.material_override = wood
+		branch.rotation = Vector3(PI * 0.5, TAU * i / 3.0, 0.0)
+		branch.position.y = 0.25 * s
+		fire.add_child(branch)
+	for f: Array in [[1.0, 2.0, Color(1.0, 0.45, 0.1)], [0.55, 1.3, Color(1.0, 0.8, 0.3)]]:
+		var flame := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = float(f[0]) * s
+		cone.height = float(f[1]) * s
+		flame.mesh = cone
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = f[2]
+		flame.material_override = m
+		flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		flame.position.y = float(f[1]) * s * 0.5 + 0.2
+		fire.add_child(flame)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.55, 0.25)
+	light.light_energy = 6.0
+	light.omni_range = 30.0 * s
+	light.position.y = 2.5 * s
+	fire.add_child(light)
+	# A slow flicker; scenery, so plain randf is fine.
+	var tw := light.create_tween().set_loops()
+	tw.tween_property(light, "light_energy", 4.5, 0.17)
+	tw.tween_property(light, "light_energy", 7.0, 0.23)
+	return fire
+
+
+## A ridge tent: two sloped cloth panels over a frame, door along local Z.
+func _tent(size: float, cloth: Color, wood: Color) -> Node3D:
+	var tent := Node3D.new()
+	var mat := _flat(cloth)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var h := size * 0.75
+	for side: float in [-1.0, 1.0]:
+		var panel := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		var slant := Vector2(size * 0.5, h).length()
+		box.size = Vector3(0.15, slant, size * 1.2)
+		panel.mesh = box
+		panel.material_override = mat
+		panel.rotation.z = side * atan2(size * 0.5, h)
+		panel.position = Vector3(side * size * 0.25, h * 0.5, 0.0)
+		tent.add_child(panel)
+	for end: float in [-1.0, 1.0]:
+		var post := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.1
+		cyl.bottom_radius = 0.12
+		cyl.height = h + 0.8
+		post.mesh = cyl
+		post.material_override = _flat(wood)
+		post.position = Vector3(0.0, (h + 0.8) * 0.5, end * size * 0.6)
+		tent.add_child(post)
+	return tent
+
+
+## A goblin hut: plank walls, a door, a steep thatch roof.
+func _hut(wood: Color) -> Node3D:
+	var hut := Node3D.new()
+	hut.name = "Hut"
+	var body := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(8.0, 5.0, 7.0)
+	body.mesh = box
+	body.material_override = _flat(wood)
+	body.position.y = 2.5
+	hut.add_child(body)
+	var door := MeshInstance3D.new()
+	var dbox := BoxMesh.new()
+	dbox.size = Vector3(1.8, 3.2, 0.2)
+	door.mesh = dbox
+	door.material_override = _flat(Color(0.10, 0.07, 0.05))
+	door.position = Vector3(0.0, 1.6, -3.55)
+	hut.add_child(door)
+	var roof := MeshInstance3D.new()
+	var prism := PrismMesh.new()
+	prism.size = Vector3(10.0, 4.5, 8.6)
+	roof.mesh = prism
+	roof.material_override = _flat(Color(0.55, 0.45, 0.22))
+	roof.position.y = 5.0 + 2.25
+	hut.add_child(roof)
+	# Corner posts, a skull-on-a-stick by the door.
+	for c: Vector2 in [Vector2(-4, -3.5), Vector2(4, -3.5), Vector2(-4, 3.5), Vector2(4, 3.5)]:
+		var post := MeshInstance3D.new()
+		var pb := BoxMesh.new()
+		pb.size = Vector3(0.6, 5.4, 0.6)
+		post.mesh = pb
+		post.material_override = _flat(wood.darkened(0.4))
+		post.position = Vector3(c.x, 2.7, c.y)
+		hut.add_child(post)
+	var torch := MeshInstance3D.new()
+	var bulb := SphereMesh.new()
+	bulb.radius = 0.35
+	bulb.height = 0.7
+	torch.mesh = bulb
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color(1.0, 0.6, 0.25)
+	torch.material_override = glow
+	torch.position = Vector3(1.6, 3.6, -3.8)
+	hut.add_child(torch)
+	return hut
+
+
+func _crate(s: float) -> MeshInstance3D:
+	var crate := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE * s
+	crate.mesh = box
+	crate.material_override = _flat(Color(0.42, 0.29, 0.16))
+	crate.position.y = s * 0.5
+	return crate
+
+
+func _pole(at: Vector3, cloth: Color, wood: Color) -> Node3D:
+	var pole := Node3D.new()
+	pole.position = at
+	var stick := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.12
+	cyl.bottom_radius = 0.16
+	cyl.height = 7.0
+	stick.mesh = cyl
+	stick.material_override = _flat(wood.darkened(0.3))
+	stick.position.y = 3.5
+	pole.add_child(stick)
+	var flag := MeshInstance3D.new()
+	var fb := BoxMesh.new()
+	fb.size = Vector3(0.1, 3.0, 1.6)
+	flag.mesh = fb
+	flag.material_override = _flat(cloth)
+	flag.position = Vector3(0.0, 5.2, 0.9)
+	pole.add_child(flag)
+	return pole
+
+
+func _flat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 1.0
+	return m
 
 
 ## The track's centre line at track-space z, in world space: [point, across],
@@ -830,6 +1171,7 @@ func _castle(px: float, top: float) -> void:
 		var wall: SurfPlatform = PLATFORM.instantiate()
 		wall.size = w[1]
 		wall.color = stone
+		wall.cobble = true
 		wall.position = w[0]
 		castle.add_child(wall)
 		# Crenellations along the top.
@@ -866,9 +1208,7 @@ func _castle(px: float, top: float) -> void:
 		roof.position = tower.position + Vector3.UP * 21.5
 		castle.add_child(roof)
 	# The gate: an arch over the front edge, a brazier either side.
-	var arch: Node3D = ARCH.instantiate()
-	var k := 20.0 / 12.6
-	arch.scale = Vector3(k, k, k * 0.6)
+	var arch := stone_arch(18.0, 9.0, 7.0, 3.0, stone)
 	arch.position = Vector3(px, top, 0.0)
 	castle.add_child(arch)
 	for side: float in [-1.0, 1.0]:
@@ -895,6 +1235,33 @@ func _castle(px: float, top: float) -> void:
 	brief.no_depth_test = true
 	brief.position = Vector3(px + 6.0, top + 6.5, 14.0)
 	castle.add_child(brief)
+	# The run board, on the wall to your left as you spawn (+X: you face +Z).
+	var plaque := MeshInstance3D.new()
+	var slab := BoxMesh.new()
+	slab.size = Vector3(0.4, 10.5, 16.5)
+	plaque.mesh = slab
+	plaque.material_override = _flat(Color(0.18, 0.12, 0.08))
+	plaque.position = Vector3(px + 9.85, top + 6.5, -16.0)
+	castle.add_child(plaque)
+	# Two columns: names on the left, values right-aligned on the right.
+	# Two columns: names from the left edge, values up to the right edge.
+	# Label3D anchors left-aligned text at its origin and right-aligned text
+	# ends there, so each column sits at its edge of the plaque. Its +X runs
+	# along +Z here.
+	for col: Array in [["RunBoard", HORIZONTAL_ALIGNMENT_LEFT, -7.4], ["RunValues", HORIZONTAL_ALIGNMENT_RIGHT, 7.4]]:
+		var board := Label3D.new()
+		board.name = col[0]
+		board.font_size = 44
+		board.outline_size = 10
+		board.pixel_size = 0.012
+		board.line_spacing = 6.0
+		board.modulate = Color(1.0, 0.88, 0.6)
+		board.horizontal_alignment = col[1]
+		board.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		board.rotation.y = -PI * 0.5
+		board.position = Vector3(px + 9.6, top + 11.0, -16.0 + float(col[2]))
+		castle.add_child(board)
+	show_stats(_board_text)
 
 
 func _stone(c: Color) -> StandardMaterial3D:

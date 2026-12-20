@@ -10,15 +10,15 @@ class_name SwarmDirector
 const WISP := preload("res://blocks/wisp.gd")
 
 ## A pack every this many metres at the start, tightening to min_spacing.
-@export var start_spacing := 90.0
-@export var min_spacing := 30.0
+@export var start_spacing := 65.0
+@export var min_spacing := 22.0
 ## Metres of distance over which spacing tightens and packs grow.
 @export var ramp_up := 3000.0
 ## Packs are placed this far ahead and cleared this far behind.
 @export var place_ahead := 350.0
 @export var clear_behind := 150.0
 ## No packs before this far down the track (the castle and first drop).
-@export var first_pack := 140.0
+@export var first_pack := 110.0
 ## Elites at fixed distances; bombers become common after bomber_from.
 @export var elite_every := 400.0
 @export var bomber_from := 250.0
@@ -29,7 +29,7 @@ var _next_elite := 0.0
 
 
 func pack_size(distance: float) -> int:
-	return 1 + mini(int(distance / 600.0), 4) + (1 if randf() < 0.5 else 0)
+	return 2 + mini(int(distance / 450.0), 5) + (1 if randf() < 0.5 else 0)
 
 
 func spacing(distance: float) -> float:

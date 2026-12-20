@@ -285,8 +285,12 @@ never more than `max_heading` (70) off the start direction. Inside a piece the
 coordinates are still "track space" (z = how far along), so checkpoints, the
 fall check and distance use `course.progress_of()` rather than world z. Every
 ~6 pieces a **mob pad** (`_arena`) packs 6-24 goblins onto a wide pad to bhop
-through. Stone **canyon walls** run outboard of every wave; they are scenery,
-with no collision.
+through. Mob pads are dressed as a **goblin camp** (`_camp`): a campfire ringed
+by extra goblins, tents, crates and a hut along the edges; small pads get a
+lookout camp. Camps roll on their own generator, so they never change a seed's
+track. Stone **canyon walls** run outboard of every wave; they are scenery,
+with no collision. Every fourth deep wave has a cobblestone **arch**
+(`stone_arch`, also the castle gate), square to the track and under the roof.
 
 ## Auto weapons, XP and the swarm
 
@@ -348,6 +352,12 @@ flow and full speed is worth up to 40x one made standing still.
 ends the run and restarts it on the same seed; off, a fall sends you to the last
 checkpoint and the run ends on a 3-minute clock (`arcade_run_seconds`). Best
 scores are saved per map.
+
+The clock starts when you leave the start (on Endless, when you pass under the
+gate), not while you stand in the courtyard. That is also when an **attempt**
+counts. The **Hall of Runs** board on the courtyard's left wall shows attempts,
+best score, furthest distance, most kills and the last six runs, saved in
+`user://scores.cfg` with the bests.
 
 ## Weapons
 

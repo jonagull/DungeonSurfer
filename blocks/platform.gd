@@ -16,6 +16,12 @@ class_name SurfPlatform
 		color = v
 		_rebuild()
 
+## Cobblestone instead of flat colour (world/cobble.gd), tinted by `color`.
+@export var cobble := false:
+	set(v):
+		cobble = v
+		_rebuild()
+
 
 func _ready() -> void:
 	_rebuild()
@@ -43,8 +49,12 @@ func _rebuild() -> void:
 	mesh.size = size
 	mesh_inst.mesh = mesh
 	mesh_inst.position = offset
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.95
+	var mat: StandardMaterial3D
+	if cobble:
+		mat = Cobble.material(color)
+	else:
+		mat = StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.roughness = 0.95
 	mesh_inst.material_override = mat
 	add_child(mesh_inst)

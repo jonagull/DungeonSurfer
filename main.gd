@@ -10,11 +10,15 @@ extends Node3D
 @onready var _course: SurfCourse = $Course
 @onready var _hud: CanvasLayer = $HUD
 
-## Run state. The timer runs from the moment a level starts, including the walk
-## off the platform -- starting it on first contact with a ramp would reward
-## dawdling at the top to line up a perfect drop-in.
+## Run state. The clock starts when you leave the start (on Endless: pass
+## under the gate), not while you stand in the courtyard looking at the board.
 var _run_time := 0.0
 var _running := false
+var _clock_on := false
+## Per map: attempts, best kills and the last few runs, for the run board on
+## the courtyard wall. Saved with the bests.
+var _stats: Dictionary = {}
+const RUNS_KEPT := 6
 var _best: Dictionary = {}
 
 ## Story mode respawns you and keeps no score. Arcade scores kills (see
@@ -123,12 +127,14 @@ func _start_run() -> void:
 	_player.reset_score()
 	_run_time = 0.0
 	_running = true
+	_clock_on = false
 	# Keeps the best distance the last run reached, whichever map it was on.
 	_save_bests()
 	_best_at_start = _best_distance.get(_key(), 0.0)
 	_record_called = false
 	_milestone = 0
 	_hud.clear_finish()
+	_course.show_stats(_board_text())
 
 
 ## A run ends one of two ways: you clear the gate, or you fall.
@@ -140,7 +146,8 @@ func _on_reached_goal() -> void:
 	var is_record: bool = previous <= 0.0 or _run_time < previous
 	if is_record:
 		_best[_key()] = _run_time
-		_save_bests()
+	_record_run()
+	_save_bests()
 	_hud.show_finish("GATE CLEARED", _run_time, is_record, _summary(), _arcade)
 
 
@@ -170,7 +177,8 @@ func _end_arcade_run(title: String) -> void:
 	var previous: int = _best_score.get(_key(), 0)
 	if score > previous:
 		_best_score[_key()] = score
-		_save_bests()
+	_record_run()
+	_save_bests()
 	_hud.show_finish(title, _run_time, score > previous, _summary(), _arcade)
 
 
@@ -188,6 +196,10 @@ func _load_bests() -> void:
 		_best[level] = float(cfg.get_value("time", level, 0.0))
 	for level in cfg.get_section_keys("distance") if cfg.has_section("distance") else []:
 		_best_distance[level] = float(cfg.get_value("distance", level, 0.0))
+	for level in cfg.get_section_keys("stats") if cfg.has_section("stats") else []:
+		var st: Variant = cfg.get_value("stats", level, {})
+		if st is Dictionary:
+			_stats[level] = st
 
 
 func _save_bests() -> void:
@@ -200,7 +212,52 @@ func _save_bests() -> void:
 		cfg.set_value("time", level, _best[level])
 	for level: String in _best_distance:
 		cfg.set_value("distance", level, _best_distance[level])
+	for level: String in _stats:
+		cfg.set_value("stats", level, _stats[level])
 	cfg.save(save_path)
+
+
+func _map_stats() -> Dictionary:
+	if not _stats.has(_key()):
+		_stats[_key()] = {"attempts": 0, "best_kills": 0, "runs": []}
+	return _stats[_key()]
+
+
+## A run only counts once the clock has started -- restarting from the
+## courtyard is not an attempt.
+func _record_run() -> void:
+	if not _clock_on:
+		return
+	var st := _map_stats()
+	var kills := _player.get_kills()
+	st["best_kills"] = maxi(int(st.get("best_kills", 0)), kills)
+	var runs: Array = st.get("runs", [])
+	runs.push_front({"score": _score() if _arcade else 0, "distance": int(_player.get_distance()),
+		"kills": kills, "time": _run_time})
+	st["runs"] = runs.slice(0, RUNS_KEPT)
+	_course.show_stats(_board_text())
+
+
+## What the run board on the wall says.
+func get_stats() -> Dictionary:
+	return _map_stats()
+
+
+func _board_text() -> String:
+	var st := _map_stats()
+	var lines := "HALL OF RUNS|\n|\n"
+	lines += "Attempts|%d\n" % int(st.get("attempts", 0))
+	lines += "Best score|%d\n" % int(_best_score.get(_key(), 0))
+	lines += "Furthest|%d m\n" % int(_best_distance.get(_key(), 0.0))
+	lines += "Most slain|%d\n" % int(st.get("best_kills", 0))
+	var runs: Array = st.get("runs", [])
+	if not runs.is_empty():
+		lines += "|\nLAST RUNS|\n"
+		for r: Dictionary in runs:
+			var t := float(r.get("time", 0.0))
+			lines += "%d pts|%d m   %d slain   %d:%02d\n" % [int(r.get("score", 0)),
+				int(r.get("distance", 0)), int(r.get("kills", 0)), int(t) / 60, int(t) % 60]
+	return lines
 
 
 func _uses_clock() -> bool:
@@ -247,7 +304,12 @@ func _callouts() -> void:
 
 func _process(delta: float) -> void:
 	_callouts()
-	if _running:
+	if _running and not _clock_on and _course.left_start(_player.global_position):
+		_clock_on = true
+		var st := _map_stats()
+		st["attempts"] = int(st.get("attempts", 0)) + 1
+		_course.show_stats(_board_text())
+	if _running and _clock_on:
 		_run_time += delta
 		if _uses_clock() and _run_time >= arcade_run_seconds:
 			_run_time = arcade_run_seconds

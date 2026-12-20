@@ -89,6 +89,20 @@ func depth_at(y: float) -> float:
 	return 0.0
 
 
+## Put the run stats up wherever the level has a board for them.
+func show_stats(text: String) -> void:
+	if _level != null and _level.has_method("show_stats"):
+		_level.show_stats(text)
+
+
+## Whether the player has left the start, which starts the clock. Levels
+## without a rule of their own: once you are 3 m from the spawn point.
+func left_start(p: Vector3) -> bool:
+	if _level != null and _level.has_method("left_start"):
+		return _level.left_start(p)
+	return checkpoints.is_empty() or p.distance_to(checkpoints[0]) > 3.0
+
+
 func level_count() -> int:
 	return levels.size()
 

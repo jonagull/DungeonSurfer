@@ -254,13 +254,13 @@ func _check_descent(level: SurfEndless, s: int) -> void:
 		# Track pieces only: the castle's gate braziers are meant to be there.
 		if not piece.name.begins_with("Piece"):
 			continue
-		# Torches only: a chest's own glow is not a torch.
+		# Torches only: a chest's glow or a camp's fire is not a torch.
 		var lights := 0
 		for light in piece.find_children("*", "OmniLight3D", true, false):
 			var in_chest := false
 			var n: Node = light.get_parent()
 			while n != null and n != piece:
-				if n is Chest:
+				if n is Chest or n.is_in_group("camp"):
 					in_chest = true
 					break
 				n = n.get_parent()

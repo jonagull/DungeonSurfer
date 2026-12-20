@@ -326,8 +326,20 @@ func _tick_trail(delta: float) -> void:
 		mat.albedo_color.a = 0.75
 		patch.material_override = mat
 		patch.top_level = true
+		# Drawn under everything near it, and never in your face: dropped
+		# behind you along your travel, at your feet. In first person the old
+		# patch sat round the camera for a frame and filled the screen.
+		patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mat.render_priority = -1
+		var vel := _player.velocity
+		vel.y = 0.0
+		# Standing still it is under you, which is only the floor.
+		var back := -vel.normalized() * (radius + 1.5) if vel.length() > 2.0 else Vector3.ZERO
 		add_child(patch)
-		patch.global_position = _player.global_position
+		patch.global_position = _player.global_position + back + Vector3(0.0, 0.1, 0.0)
+		# Grows in from nothing, so a new patch never pops in as a slab.
+		patch.scale = Vector3(0.2, 1.0, 0.2)
+		patch.create_tween().tween_property(patch, "scale", Vector3.ONE, 0.25)
 		_patches.append([patch.global_position, 1.2 + 0.4 * l, patch])
 	if _patches.is_empty():
 		return
