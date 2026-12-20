@@ -91,7 +91,7 @@ Grouped by feature, each scene next to its script, everything snake_case.
     world/                  sky.tres, atmosphere.gd (storm, rain, depth fog)
     ui/                     hud, menu (Esc), loot_roll (chest reel + item row),
                             crosshair, speed lines, dialogue
-    audio/                  sfx.gd and the synthesised sounds
+    audio/                  sfx.gd, the synthesised sounds, kenney/ (CC0 packs)
     tools/                  authoring-only: layout tables, baker, sound maker
     tests/                  headless checks
 
@@ -387,6 +387,14 @@ counts. The **Hall of Runs** board on the courtyard's left wall shows attempts,
 best score, furthest distance, most kills and the last six runs, saved in
 `user://scores.cfg` with the bests.
 
+**Particles** come from `player/sparks.gd`: `Sparks.burst()` for hits, kills,
+novas and impacts, `Sparks.trail()` for the staff fireball's embers, the Fire
+Wave and sliding. Additive GPU particles, no lights.
+
+**Sounds:** the punchy ones (shotgun, shells, fire whoosh, kills, wall crash,
+coins, wisp zaps) are CC0 recordings from Kenney's sound packs in
+`audio/kenney/`; `audio/sfx.gd` picks a random take and fades long takes out.
+
 ## Weapons
 
 Pick in the Esc menu (**Weapon**) or with **1** / **2** at any time.
@@ -397,7 +405,10 @@ Pick in the Esc menu (**Weapon**) or with **1** / **2** at any time.
 | **Arcane Shotgun** | 0.8 s | 9 purple bolts in an 8° cone, 45 m range. Each bolt can kill one goblin, so one blast clears a cluster. |
 
 Both fire from `_shoot_fireball()` in `player/player.gd`; the shotgun's pellets
-are ordinary `Fireball`s made smaller, purple and short-lived. Dials:
+are ordinary `Fireball`s made smaller, purple, short-lived and stretched into
+streaks. The first-person shotgun (a double barrel with violet rune bands,
+muzzle flash and ejected glowing shells) is built in code by
+`_build_shotgun()` in `player/viewmodel.gd`, over the scene's old model. Dials:
 `shotgun_cooldown`, `shotgun_pellets`, `shotgun_spread`, `shotgun_range`.
 
 ## Chests and items
@@ -435,6 +446,14 @@ own random generator, so they never change the track a seed builds.
 | Double Jump | epic | one extra jump in the air (not while on a ramp) |
 | Piercing Bolts | epic | bolts pass through 2 more goblins |
 | Chain Lightning | legendary | every kill zaps the 2 nearest goblins |
+| Phoenix Feather | legendary | once per run, a killing blow leaves you at 30 HP |
+| Ember Boots | rare | sliding drops fire patches (the Fire Trail, at least level 1) |
+| Second Wind | common | threading a hole or breaking a wall heals 15 |
+| Vampiric Bolts | rare | every kill heals 1 |
+| Momentum | rare | weapons fire 20% faster above 40 m/s |
+| Rune Breaker | common | breaking a wall sets off a fire nova (18 m, +6 m a stack) |
+| Glass Cannon | epic | +50% weapon area, 30 less max HP (never below 20) |
+| Lucky Coin | common | +0.2 chest luck |
 
 **Adding an item:** add a row to `ITEMS` in `player/items.gd`, then read
 `player.item("your_id")` (the stack count) wherever it should take effect.

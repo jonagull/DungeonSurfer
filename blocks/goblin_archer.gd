@@ -106,7 +106,10 @@ func die() -> void:
 	Coin.burst(_spawn_host(), global_position + Vector3(0, 1.1, 0), coin_drop, worth)
 	if player != null:
 		player.add_kill()
-	Sfx.play(self, "kill", 0.0, randf_range(0.9, 1.15))
+	Sfx.play(self, "kill", -6.0, randf_range(0.9, 1.15))
+	Sfx.play(self, "smack", 0.0, randf_range(0.9, 1.1))
+	Sparks.burst(self, global_position + Vector3(0, 1.0, 0), Color(1.0, 0.55, 0.2), 16, 8.0, 1.1, 0.5)
+	DustPuff.spawn(self, global_position, 1.4, Color(0.3, 0.28, 0.3))
 	# Topple over, then vanish. Cheap, but it reads as a kill at a glance.
 	var tween := create_tween()
 	tween.set_parallel(true)

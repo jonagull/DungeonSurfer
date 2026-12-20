@@ -75,7 +75,8 @@ func cast() -> bool:
 		_player.global_position + dir * 3.0 + Vector3.UP * 0.5)
 	_waves.append([wall, dir, 0.0, []])
 	_player.shake(0.3)
-	Sfx.play(_player, "fireball", 2.0, 0.45)
+	Sfx.play(_player, "cast", 4.0, 0.7)
+	Sfx.play(_player, "boom", -6.0, 1.3)
 	return true
 
 
@@ -92,10 +93,17 @@ func _move(delta: float) -> void:
 		var t := float(w[2]) / reach
 		# Grows as it goes, fades at the end.
 		wall.scale = Vector3(lerpf(0.5, 1.2, t), lerpf(0.7, 1.0, t), 1.0)
+		var row := 0
+		var now := Time.get_ticks_msec() * 0.001
 		for m in wall.get_children():
-			if m is GeometryInstance3D:
+			if m is MultiMeshInstance3D:
 				var mat := (m as GeometryInstance3D).material_override as StandardMaterial3D
 				mat.albedo_color.a = clampf((1.0 - t) * 2.0, 0.0, 0.8)
+				# Flicker: each row breathes at its own rate.
+				(m as Node3D).scale.y = 1.0 + 0.18 * sin(now * (19.0 + 7.0 * row) + row * 1.7)
+				row += 1
+			elif m is GPUParticles3D:
+				(m as GPUParticles3D).emitting = t < 0.85
 		_burn(wall, w[3])
 		if t >= 1.0:
 			wall.queue_free()
@@ -154,6 +162,18 @@ func _build_wall() -> Node3D:
 		mmi.material_override = mat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		wall.add_child(mmi)
+	# Embers lifting off the whole width as it rolls.
+	var embers := Sparks.trail(wall, Color(1.0, 0.5, 0.12), 1.6, 90)
+	embers.lifetime = 0.8
+	var pm := embers.process_material as ParticleProcessMaterial
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(width * 0.5, height * 0.4, 1.0)
+	pm.direction = Vector3.UP
+	pm.spread = 25.0
+	pm.initial_velocity_min = 3.0
+	pm.initial_velocity_max = 8.0
+	pm.gravity = Vector3(0, 4.0, 0)
+	embers.position = Vector3(0, height * 0.4, 0)
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.55, 0.2)
 	light.light_energy = 6.0

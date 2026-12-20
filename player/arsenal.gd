@@ -316,6 +316,7 @@ func _tick_nova() -> void:
 		_kill(e)
 	_ring(_player.global_position + Vector3(0.0, 1.0, 0.0), radius)
 	Sfx.play(_player, "fireball", -2.0, 0.55)
+	Sfx.play(_player, "boom", -6.0, 1.1)
 
 
 func _ring(at: Vector3, radius: float) -> void:
@@ -329,6 +330,7 @@ func _ring(at: Vector3, radius: float) -> void:
 	add_child(ring)
 	ring.global_position = at
 	ring.scale = Vector3.ONE * 0.5
+	Sparks.burst(self, at, Color(1.0, 0.45, 0.1), 40, radius * 2.2, 1.6, 0.45, -2.0)
 	var tw := ring.create_tween()
 	tw.tween_property(ring, "scale", Vector3(radius, radius * 0.3, radius), 0.25)
 	tw.tween_callback(ring.queue_free)
@@ -448,7 +450,7 @@ func _tick_cone() -> void:
 	var tw := cone.create_tween()
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.3)
 	tw.tween_callback(cone.queue_free)
-	Sfx.play(_player, "fireball", 0.0, 0.6)
+	Sfx.play(_player, "cast", 0.0, 0.9)
 
 
 func _glow(c: Color) -> StandardMaterial3D:

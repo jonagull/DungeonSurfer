@@ -75,7 +75,8 @@ func _threaded() -> void:
 func _smash(at: Vector3) -> void:
 	_player.take_hit(smash_drain, 5.0)
 	_player.shake(0.7)
-	Sfx.play(self, "thunder", -4.0, 2.2)
+	Sfx.play(self, "thunder", -8.0, 2.2)
+	Sfx.play(self, "crash", 0.0, 0.9)
 	_knock_out(at, 7.0, 10)
 
 
@@ -90,7 +91,9 @@ func shatter() -> void:
 	if _ring != null:
 		_ring.queue_free()
 	_knock_out(Vector3.ZERO, INF, 18)
-	Sfx.play(self, "thunder", -2.0, 1.6)
+	Sfx.play(self, "thunder", -6.0, 1.6)
+	Sfx.play(self, "crash", 2.0, 0.8)
+	Sfx.play(self, "boom", -4.0, 1.0)
 	var player := get_tree().get_first_node_in_group("player") as SurfPlayer
 	if player != null:
 		player.shake(0.35)

@@ -111,9 +111,10 @@ func die() -> void:
 	hp -= 1
 	if hp > 0:
 		_flash = 1.0
-		Sfx.play(self, "hit", -6.0, 1.6)
+		Sfx.play(self, "zap", 0.0, 1.6)
 		return
 	_dying = true
+	Sparks.burst(self, global_position, _colour, 20, 10.0, 1.2, 0.6, -3.0)
 	var player := get_tree().get_first_node_in_group("player") as SurfPlayer
 	var worth := player.get_multiplier() if player != null else 1
 	Coin.burst(_host(), global_position + Vector3(0, 0.9, 0), coin_drop, worth)
@@ -131,7 +132,8 @@ func die() -> void:
 			if player != null:
 				player.arsenal().add_xp(25)
 				player.big_kill()
-	Sfx.play(self, "kill", -4.0, randf_range(1.2, 1.5) / scale.x)
+	Sfx.play(self, "kill", -6.0, randf_range(1.2, 1.5) / scale.x)
+	Sfx.play(self, "zap", 0.0, randf_range(1.8, 2.2))
 	_vanish()
 
 

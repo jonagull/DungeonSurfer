@@ -76,6 +76,7 @@ func _collect() -> void:
 	_collected = true
 	if _player != null:
 		_player.collect_coin(value)
+		Sfx.play(self, "coin", 0.0, randf_range(1.1, 1.4))
 	# A quick pop so a pickup registers at speed.
 	var tween := create_tween()
 	tween.set_parallel(true)

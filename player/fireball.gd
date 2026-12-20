@@ -54,6 +54,11 @@ func _ready() -> void:
 			mat.albedo_color = tint
 			mat.emission = tint
 			mesh.material_override = mat
+	# Shotgun pellets fly as stretched streaks; the staff's ball trails embers.
+	if mesh != null and size_scale < 0.6:
+		mesh.scale = Vector3(0.45, 0.45, 3.2) * size_scale
+	elif mesh != null:
+		Sparks.trail(self, Color(1.0, 0.5, 0.15) if tint == Color.BLACK else tint, size_scale * 1.3, 48)
 	var light := get_node_or_null("Light") as OmniLight3D
 	if light != null:
 		light.omni_range *= size_scale
@@ -80,6 +85,7 @@ func _check_enemies() -> bool:
 	for node in get_tree().get_nodes_in_group("rune_targets"):
 		var rune := node as Node3D
 		if is_instance_valid(rune) and global_position.distance_to(rune.global_position) < enemy_radius + 2.4:
+			_impact()
 			rune.die()
 			queue_free()
 			return true
@@ -117,7 +123,18 @@ func _on_body_entered(body: Node3D) -> void:
 	# Terrain. Ignore it until we are clear of whatever we were standing on.
 	if _travelled < arm_distance:
 		return
+	_impact()
 	queue_free()
+
+
+## Sparks (and for the staff, smoke) where the bolt lands.
+func _impact() -> void:
+	var c := Color(1.0, 0.5, 0.15) if tint == Color.BLACK else tint
+	if size_scale < 0.6:
+		Sparks.burst(self, global_position, c, 5, 7.0, 0.7, 0.3)
+	else:
+		Sparks.burst(self, global_position, c, 18, 11.0, 1.2, 0.55)
+		DustPuff.spawn(self, global_position - Vector3(0, 0.15, 0), 1.2, Color(0.35, 0.32, 0.34))
 
 
 ## Mark where the kill happened, for Chain Lightning, then kill.
@@ -125,5 +142,6 @@ func _kill(enemy: Node) -> void:
 	var player := get_tree().get_first_node_in_group("player")
 	if player != null and enemy is Node3D:
 		player.set_meta("last_kill_at", (enemy as Node3D).global_position)
+	_impact()
 	if enemy.has_method("die"):
 		enemy.die()

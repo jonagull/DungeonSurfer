@@ -164,6 +164,8 @@ var _dash_ready := true
 var _dash_timer := 0.0
 var _dash_fx := 0.0
 var _sliding := false
+## Grit and sparks thrown up from your feet while sliding.
+var _slide_sparks: Sparks
 var _slide_kick_timer := 0.0
 var _fire_timer := 0.0
 ## "staff" (long range, one bolt) or "shotgun" (close blast). Keys 1 and 2, or
@@ -281,6 +283,7 @@ func _physics_process(delta: float) -> void:
 	_sliding = on_floor and Input.is_action_pressed("sprint") \
 		and get_horizontal_speed() > (slide_min_speed if not was_sliding else 3.0)
 	_slide_kick_timer = maxf(_slide_kick_timer - delta, 0.0)
+	_slide_fx()
 	if _sliding:
 		if not was_sliding:
 			_start_slide()
@@ -532,6 +535,19 @@ func is_sliding() -> bool:
 	return _sliding
 
 
+func _slide_fx() -> void:
+	if _slide_sparks == null:
+		_slide_sparks = Sparks.trail(self, Color(1.0, 0.75, 0.45), 0.7, 36)
+		_slide_sparks.position = Vector3(0, 0.1, 0)
+		var pm := _slide_sparks.process_material as ParticleProcessMaterial
+		pm.spread = 50.0
+		pm.initial_velocity_min = 2.0
+		pm.initial_velocity_max = 5.0
+		pm.gravity = Vector3(0, -12.0, 0)
+	if _slide_sparks.emitting != _sliding:
+		_slide_sparks.emitting = _sliding
+
+
 ## Source's friction curve: linear in speed, but with a floor so you actually
 ## come to a stop instead of asymptoting.
 func _apply_friction(delta: float) -> void:
@@ -703,9 +719,11 @@ func _apply_bolt_items(bolt: Fireball) -> void:
 
 func _shoot_fireball() -> void:
 	if weapon == "shotgun":
-		Sfx.play(self, "fireball", 2.0, randf_range(0.6, 0.7))
+		Sfx.play(self, "shotgun", 0.0, randf_range(0.95, 1.15))
+		Sfx.play(self, "shell", 0.0, randf_range(1.2, 1.5))
 	else:
-		Sfx.play(self, "fireball", 0.0, randf_range(0.92, 1.08))
+		Sfx.play(self, "fireball", -4.0, randf_range(0.92, 1.08))
+		Sfx.play(self, "cast", 0.0, randf_range(1.4, 1.6))
 	_fire_timer = _weapon_cooldown()
 	if _viewmodel.visible:
 		_viewmodel.cast()
