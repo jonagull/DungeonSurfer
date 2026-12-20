@@ -5,10 +5,9 @@ delete when done.
 
 ## Track
 
-- **Smaller waves.** They feel too big right now: shorter and lower, so they
-  come faster.
-- **Obstacles to fly through.** A wall across the track with a ring or hole in
-  it you have to thread; gates, hoops, gaps.
+- ~~**Smaller waves.**~~ Done (28 m faces).
+- ~~**Obstacles to fly through.**~~ Done: breach walls. More kinds later
+  (hoops, gaps, moving gates).
 - **Speed-gated danger.** Below some speed the canyon collapses behind you or
   the swarm surges; above it you are safe.
 

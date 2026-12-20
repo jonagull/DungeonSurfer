@@ -26,6 +26,7 @@ const STREAK_WINDOW := 2.5
 
 
 func _ready() -> void:
+	add_to_group("announcer")
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 8
 	_rng.randomize()

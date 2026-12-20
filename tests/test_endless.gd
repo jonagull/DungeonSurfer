@@ -32,6 +32,7 @@ func _ready() -> void:
 		_check_enemies_grow(level, s)
 		_check_bottom_below_track(level, s)
 		_check_descent(level, s)
+		_check_roof_clear(level, s)
 		await _check_checkpoints_catch(player, course, s)
 	await _check_drop_respawns(player, course)
 	await _check_no_snags(player, course)
@@ -351,3 +352,34 @@ func _check_no_snags(player: SurfPlayer, course: SurfCourse) -> void:
 		_failures.append("%d snags (sudden stops) riding curved ramps" % snags)
 	if shapes.size() < 3:
 		_failures.append("only saw shapes %s, expected banana, bend and coaster" % str(shapes.keys()))
+
+
+## The dungeon roof must stay well clear of every wave under it -- including
+## ridges, whose crest is their highest point. 20 m: room to kick off a top
+## edge without your head in the stone.
+func _check_roof_clear(level: SurfEndless, s: int) -> void:
+	var slabs := 0
+	var worst := INF
+	for piece in level.get_children():
+		if not piece.name.begins_with("Piece"):
+			continue
+		var ramps: Array = []
+		var roofs: Array = []
+		for n in piece.get_children():
+			if n is SurfRamp:
+				ramps.append(n)
+			elif n is MeshInstance3D and n.has_meta("roof"):
+				roofs.append(n)
+		for roof: MeshInstance3D in roofs:
+			slabs += 1
+			var size: Vector3 = (roof.mesh as BoxMesh).size
+			var underside := roof.position.y - size.y * 0.5
+			for ramp: SurfRamp in ramps:
+				for k in 41:
+					var edge: Vector3 = ramp.edge_point(ramp.length * k / 40.0)
+					var local := roof.transform.affine_inverse() * edge
+					if absf(local.x) <= size.x * 0.5 and absf(local.z) <= size.z * 0.5:
+						worst = minf(worst, underside - edge.y)
+	print("seed %d: %d roof slabs, closest wave edge %.1f m below a roof" % [s, slabs, worst])
+	if worst < 20.0:
+		_failures.append("seed %d: the roof comes within %.1f m of a wave" % [s, worst])

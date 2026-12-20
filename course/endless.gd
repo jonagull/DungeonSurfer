@@ -20,6 +20,7 @@ const CHEST := preload("res://blocks/chest.tscn")
 const BRAZIER := preload("res://art/brazier.glb")
 const ARCH := preload("res://art/arch.glb")
 const DIRECTOR := preload("res://course/director.gd")
+const BREACH := preload("res://blocks/breach_wall.gd")
 
 ## Pale storm-washed stone on the castle top, dark wet stone in the dungeon.
 const STONE_TOP := Color(0.80, 0.82, 0.85)
@@ -359,6 +360,9 @@ func _wave(piece: Node3D, d: float) -> void:
 	if _count == 2:
 		_roof_z = z
 	_canyon(piece, ramps, length, depth_at(y))
+	# A breach wall across some two-wall waves once you have the hang of it.
+	if walls == "both" and _count > 4 and _rng.randf() < 0.3:
+		_breach(piece, ramps, length, gap, depth_at(y))
 	# Scattered scenery runs straight down +Z, so on an arc it would end up
 	# inside the corner. The canyon walls cover it there.
 	var decor: SurfDecor = DECOR.instantiate() if turn == 0.0 else null
@@ -565,7 +569,14 @@ func _tower(piece: Node3D, ramp: SurfRamp, along: float) -> void:
 	var pillar: SurfPlatform = PLATFORM.instantiate()
 	pillar.size = Vector3(6.0, 40.0, 6.0)
 	pillar.color = Color(0.36, 0.38, 0.42).lerp(Color(0.16, 0.14, 0.13), depth_at(top))
-	pillar.position = Vector3(rim.x + out * 12.0, top, edge.z)
+	# Out square to the track, not along X: on a bending or turning wave X is
+	# not "away from the channel", and a pillar pushed along it can end up
+	# beside the riding line -- a wall to hit at speed.
+	var centre := (ramp as SurfCurvedRamp).centre_point(along)
+	var away := Vector3(rim.x - centre.x, 0.0, rim.z - centre.z)
+	away = away.normalized() if away.length() > 0.1 else Vector3(out, 0.0, 0.0)
+	pillar.position = rim + away * 14.0
+	pillar.position.y = top
 	pillar.add_to_group("tower")
 	piece.add_child(pillar)
 	# A sibling, not a child: SurfPlatform clears its own children on rebuild.
@@ -715,15 +726,14 @@ func centre_at(tz: float) -> Array:
 func _canyon(piece: Node3D, ramps: Array[SurfRamp], length: float, depth: float) -> void:
 	if not canyon_walls:
 		return
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.34, 0.35, 0.40).lerp(Color(0.12, 0.10, 0.09), depth)
-	mat.roughness = 1.0
+	var mat := Cobble.material(Color(0.40, 0.41, 0.46).lerp(Color(0.17, 0.14, 0.13), depth))
 	var step := 24.0
-	# The roof comes down as you go deeper: open vault near the castle, a low
-	# crypt ceiling far below.
-	var roof_up := lerpf(50.0, 16.0, depth)
+	# The roof comes down as you go deeper, measured from the highest point of
+	# the wave under it -- never less than 26 m, so a kick off the top edge
+	# never meets it.
+	var roof_up := lerpf(55.0, 26.0, depth)
 	var cloth := _stone(Color(0.45, 0.08, 0.07))
-	var rib_mat := _stone(mat.albedo_color.darkened(0.35))
+	var rib_mat := Cobble.material(mat.albedo_color.darkened(0.35))
 	var seg := 0
 	for ramp in ramps:
 		var curved := ramp as SurfCurvedRamp
@@ -759,7 +769,16 @@ func _canyon(piece: Node3D, ramps: Array[SurfRamp], length: float, depth: float)
 				roof.mesh = slab
 				roof.material_override = mat
 				roof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				roof.position = c + out * (span * 0.5) + Vector3.UP * (mid.y - c.y + roof_up + 2.0)
+				# Highest surface here: the top edge (for a ridge, its crest --
+				# its outer rim is the bottom, which is what used to put the
+				# roof into the ridge). Sampled at both ends and the middle.
+				var top := -INF
+				for r in ramps:
+					for k in 7:
+						top = maxf(top, r.edge_point(lerpf(along - 4.0, to + 4.0, k / 6.0)).y)
+				roof.position = c + out * (span * 0.5)
+				roof.position.y = top + roof_up + 2.0
+				roof.set_meta("roof", true)
 				if run.length() > 0.01:
 					roof.basis = Basis.looking_at(run.normalized(), Vector3.UP)
 				piece.add_child(roof)
@@ -879,10 +898,7 @@ func _castle(px: float, top: float) -> void:
 
 
 func _stone(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 1.0
-	return m
+	return Cobble.material(c)
 
 
 ## A torch bracketed to a wall, flame and light, facing `inward`.
@@ -917,3 +933,34 @@ func _sconce(at: Vector3, inward: Vector3) -> Node3D:
 	light.position = inward * 2.5 + Vector3.UP * 1.5
 	torch.add_child(light)
 	return torch
+
+
+## A cobblestone wall across the channel partway down a wave, with the hole
+## on the left face, the right face, or high in the middle. Holes shrink with
+## depth. See blocks/breach_wall.gd.
+func _breach(piece: Node3D, ramps: Array[SurfRamp], length: float, gap: float, depth: float) -> void:
+	var ramp := ramps[0] as SurfCurvedRamp
+	var along := length * _rng.randf_range(0.45, 0.6)
+	var at := ramp.centre_point(along)
+	var run := ramp.centre_point(along + 2.0) - ramp.centre_point(along - 2.0)
+	run.y = 0.0
+	var wall: BreachWall = BREACH.new()
+	var rise := ramp_width * sin(deg_to_rad(ramp_angle))
+	wall.width = 2.0 * (gap + ramp_width * cos(deg_to_rad(ramp_angle))) + 14.0
+	wall.height = rise + 12.0
+	wall.hole_radius = lerpf(8.5, 6.0, depth)
+	wall.tint = Color(0.46, 0.44, 0.45).lerp(Color(0.22, 0.19, 0.17), depth)
+	# +Z along the track.
+	wall.transform = Transform3D(Basis.looking_at(-run.normalized(), Vector3.UP), at)
+	var lane := _rng.randi() % 3
+	var target: Vector3
+	match lane:
+		0:
+			target = ramps[0].surface_point(along, ramp_width * 0.5, 3.0)
+		1:
+			target = ramps[1].surface_point(along, ramp_width * 0.5, 3.0)
+		_:
+			target = at + Vector3.UP * rise * 0.85
+	var local := wall.transform.affine_inverse() * target
+	wall.hole = Vector2(local.x, local.y)
+	piece.add_child(wall)

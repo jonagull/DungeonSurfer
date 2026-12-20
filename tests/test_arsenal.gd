@@ -28,6 +28,7 @@ func _ready() -> void:
 	await _check_bomber()
 	_check_kill_boost()
 	_check_callouts()
+	await _check_breach_wall()
 	await _check_swarm_grows()
 	await _check_endless_turns()
 
@@ -277,3 +278,41 @@ func _check_callouts() -> void:
 		_failures.append("passing the best distance did not call NEW RECORD")
 	if lu.last_announcement != "":
 		_failures.append("a callout repeated within one run")
+
+
+## Threading a breach wall's hole boosts you; hitting the stone costs speed.
+## Both by crossing the wall's plane -- there is no collision to stop you.
+func _check_breach_wall() -> void:
+	_course.build_map(_course.index_of("Castle Approach"))
+	_player.arsenal().enabled = false
+	var results := []
+	for through_hole in [true, false]:
+		_player.respawn(0)
+		var wall := BreachWall.new()
+		wall.hole = Vector2(0.0, 6.0)
+		wall.hole_radius = 5.0
+		_course.add_child(wall)
+		# Facing +Z, 10 m ahead; the player flies straight at the hole or 12 m
+		# left of it, at the hole's height.
+		var start := _player.global_position + Vector3(0.0 if through_hole else 12.0, 6.0, 0.0)
+		wall.global_position = Vector3(_player.global_position.x, _player.global_position.y, start.z + 10.0)
+		await get_tree().physics_frame
+		_player.global_position = start - Vector3(0, 0.9, 0)
+		_player.velocity = Vector3(0, 0, 30)
+		var before := 30.0
+		var after := 0.0
+		for t in 60:
+			await get_tree().physics_frame
+			_player.velocity.y = 0.0
+			if wall._used:
+				after = Vector2(_player.velocity.x, _player.velocity.z).length()
+				break
+		results.append([wall._used, after - before])
+		wall.queue_free()
+	print("  breach wall: hole %s (%+.1f m/s), stone %s (%+.1f m/s)" % [
+		str(results[0][0]), results[0][1], str(results[1][0]), results[1][1]])
+	if not results[0][0] or results[0][1] <= 0.0:
+		_failures.append("threading a breach wall's hole gave no boost")
+	if not results[1][0] or results[1][1] >= 0.0:
+		_failures.append("smashing through a breach wall cost no speed")
+	_player.arsenal().enabled = true

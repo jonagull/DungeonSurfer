@@ -264,6 +264,14 @@ the HUD). Play it in arcade mode (**G**) so a fall ends the run and the score
 counts. `test_endless` checks same-seed determinism, streaming, and that every
 generated checkpoint catches a falling player across three seeds.
 
+**Breach walls** (`blocks/breach_wall.gd`): on about 3 in 10 two-wall waves a
+cobblestone wall crosses the channel with a blasted hole -- left face, right
+face or high centre, ringed in light, smaller the deeper you are. Thread it:
++5 m/s, XP and THREADED!. Miss: you smash through, the stones burst away and it
+costs 12% of your speed. No collision -- it checks you crossing its plane -- so
+it never stops a run dead. Walls, roof, ribs and castle use a generated
+**cobblestone** material (`world/cobble.gd`, cellular noise, triplanar).
+
 Every run starts in the **keep** (`_castle()`): a walled courtyard on the
 castle top with towers, braziers and the brief over the gate. Jump through the
 gate and you are heading down into the dungeon: from the second wave on, a
@@ -318,8 +326,9 @@ streak counter. Speed milestones (1000 u/s, 2000...) and passing your saved
 best distance are called out on screen.
 
 Under the roof the dungeon is dressed: stone ribs across the vault, torches
-bracketed to the walls (alternating sides), red banners. The roof sits 50 m
-over the walls near the castle and comes down to 16 m deep below, and no rain
+bracketed to the walls (alternating sides), red banners. The roof is measured from the highest point of the wave under it (a ridge's
+crest included) and comes down from 55 m near the castle to 26 m deep below;
+`test_endless` checks it never comes within 20 m of a wave, and no rain
 falls under it (`sheltered()`). The fireball sound is synthesised in
 `tools/make_sounds.py`: an air rush, low rumble and crackle.
 `test_arsenal` checks every weapon kills, gold
