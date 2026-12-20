@@ -22,6 +22,13 @@ var _best: Dictionary = {}
 ## checkpoint and wipes your flow, which is the real cost.
 var _arcade := false
 var _best_score: Dictionary = {}
+## Furthest distance per map, saved. Passing it mid-run calls out NEW RECORD.
+var _best_distance: Dictionary = {}
+var _best_at_start := 0.0
+var _record_called := false
+## Speed callouts already made this run, in thousands of u/s.
+var _milestone := 0
+var _level_up: LevelUp
 var _popup := 0
 
 ## Bests survive a restart of the game. Keyed by level name, not index, so
@@ -41,6 +48,10 @@ var save_path := "" if DisplayServer.get_name() == "headless" else "user://score
 func _ready() -> void:
 	if Engine.is_editor_hint():
 		return
+	# Fill the screen. Set here rather than in project.godot so an open editor
+	# can never overwrite it. F11 toggles true fullscreen.
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
 	_player.course = _course
 	_hud.player = _player
 	_hud.course = _course
@@ -64,6 +75,10 @@ func _ready() -> void:
 	loot.name = "LootRoll"
 	add_child(loot)
 	loot.set_player(_player)
+	_level_up = LevelUp.new()
+	_level_up.name = "LevelUp"
+	add_child(_level_up)
+	_level_up.set_player(_player)
 	var menu := preload("res://ui/menu.gd").new()
 	menu.name = "Menu"
 	menu.course = _course
@@ -75,7 +90,12 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("cycle_map"):
+	if event is InputEventKey and event.pressed and not event.echo \
+			and (event as InputEventKey).physical_keycode == KEY_F11:
+		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if full
+			else DisplayServer.WINDOW_MODE_FULLSCREEN)
+	elif event.is_action_pressed("cycle_map"):
 		_course.next_map()
 	elif event.is_action_pressed("go_lobby"):
 		_course.build_map(_course.index_of("Lobby"))
@@ -103,6 +123,11 @@ func _start_run() -> void:
 	_player.reset_score()
 	_run_time = 0.0
 	_running = true
+	# Keeps the best distance the last run reached, whichever map it was on.
+	_save_bests()
+	_best_at_start = _best_distance.get(_key(), 0.0)
+	_record_called = false
+	_milestone = 0
 	_hud.clear_finish()
 
 
@@ -161,6 +186,8 @@ func _load_bests() -> void:
 		_best_score[level] = int(cfg.get_value("score", level, 0))
 	for level in cfg.get_section_keys("time") if cfg.has_section("time") else []:
 		_best[level] = float(cfg.get_value("time", level, 0.0))
+	for level in cfg.get_section_keys("distance") if cfg.has_section("distance") else []:
+		_best_distance[level] = float(cfg.get_value("distance", level, 0.0))
 
 
 func _save_bests() -> void:
@@ -171,6 +198,8 @@ func _save_bests() -> void:
 		cfg.set_value("score", level, _best_score[level])
 	for level: String in _best:
 		cfg.set_value("time", level, _best[level])
+	for level: String in _best_distance:
+		cfg.set_value("distance", level, _best_distance[level])
 	cfg.save(save_path)
 
 
@@ -197,7 +226,27 @@ func _summary() -> String:
 	return lines
 
 
+## Speed milestones and the distance record, called out as they happen.
+func _callouts() -> void:
+	if not _running or _level_up == null:
+		return
+	var ups := _player.get_horizontal_speed() * 39.37
+	if ups >= (_milestone + 1) * 1000.0:
+		_milestone = int(ups / 1000.0)
+		_level_up.announce("%d u/s!" % (_milestone * 1000), Color(0.5, 0.85, 1.0))
+		_player.shake(0.3)
+	var d := _player.get_distance()
+	if d > _best_distance.get(_key(), 0.0):
+		_best_distance[_key()] = d
+		# Only a record worth the name: there has to be a previous best.
+		if not _record_called and _best_at_start > 100.0:
+			_record_called = true
+			_level_up.announce("NEW RECORD", Color(1.0, 0.8, 0.25))
+			_player.shake(0.4)
+
+
 func _process(delta: float) -> void:
+	_callouts()
 	if _running:
 		_run_time += delta
 		if _uses_clock() and _run_time >= arcade_run_seconds:

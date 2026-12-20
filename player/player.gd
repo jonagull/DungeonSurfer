@@ -104,6 +104,12 @@ signal fell
 ## How far ahead to look for what the crosshair is covering.
 @export var aim_distance := 900.0
 @export var start_in_third_person := true
+## Weapons fire on their own (player/arsenal.gd): you steer, the build kills.
+## The left mouse button fires an aimed shot on top, either way.
+@export var auto_attack := true
+## Every kill shoves you this many m/s along your travel: killing is how you
+## go faster, so a mob pad is a speed boost if you carve through it.
+@export var kill_boost := 0.5
 ## How far the wizard tilts onto the ramp face, 0 = stays upright, 1 = lies flat
 ## against it. Around two thirds reads as carving without looking broken.
 @export var model_bank := 0.65
@@ -165,6 +171,8 @@ var _last_wish := Vector3.ZERO
 @onready var _inventory: Inventory = $Inventory
 ## Air jumps spent since last touching a floor or ramp (Double Jump item).
 var _air_jumps := 0
+var _arsenal: Arsenal
+var _shake := 0.0
 ## True while Chain Lightning is killing, so its kills do not chain again.
 var _chaining := false
 
@@ -188,6 +196,9 @@ func _ready() -> void:
 	slide_on_ceiling = true
 	wall_min_slide_angle = deg_to_rad(5.0)
 
+	_arsenal = Arsenal.new()
+	_arsenal.name = "Arsenal"
+	add_child(_arsenal)
 	_spring.add_excluded_object(get_rid())
 	_camera.fov = base_fov
 	_camera.far = 6000.0
@@ -278,7 +289,7 @@ func _physics_process(delta: float) -> void:
 		DustPuff.spawn(self, global_position, 1.4)
 	_off_floor_time = 0.0 if is_on_floor() else _off_floor_time + delta
 
-	_distance = maxf(_distance, global_position.z - _run_start_z)
+	_distance = maxf(_distance, _progress() - _run_start_z)
 	_update_progress()
 	_update_camera(input.x, delta)
 	_model.set_state(get_horizontal_speed(), is_surfing(), is_on_floor(), input.x,
@@ -301,7 +312,7 @@ func _physics_process(delta: float) -> void:
 	# A level that knows where its bottom is (Endless) respawns you as soon as
 	# you drop below it, and never mid-flight. Hand-built levels have no
 	# bottom, so they use the air timer.
-	var bottom: float = course.kill_height(global_position.z) if course != null else -INF
+	var bottom: float = course.kill_height(global_position) if course != null else -INF
 	if bottom > -INF:
 		if global_position.y < bottom or _air_time > tracked_fall_timeout:
 			fell.emit()
@@ -416,6 +427,16 @@ func _limit_speed(delta: float) -> void:
 			flat *= target / speed
 			velocity.x = flat.x
 			velocity.z = flat.y
+	# Endless caps horizontal speed by your level: eased down toward the cap
+	# rather than clipped, so hitting it feels like drag, not a wall.
+	var level_cap: float = course.speed_cap(_arsenal.level) * _boots() \
+		if course != null and _arsenal != null else INF
+	var flat_v := Vector2(velocity.x, velocity.z)
+	if flat_v.length() > level_cap:
+		var eased := level_cap + (flat_v.length() - level_cap) * exp(-4.0 * delta)
+		flat_v *= eased / flat_v.length()
+		velocity.x = flat_v.x
+		velocity.z = flat_v.y
 	var cap := max_velocity * _boots()
 	velocity = velocity.clamp(Vector3.ONE * -cap, Vector3.ONE * cap)
 
@@ -467,6 +488,11 @@ func _update_camera(strafe_input: float, delta: float) -> void:
 	_camera.fov = lerpf(_camera.fov, target_fov, 1.0 - exp(-rate * delta))
 	var target_roll := deg_to_rad(-strafe_roll * strafe_input)
 	_camera.rotation.z = lerpf(_camera.rotation.z, target_roll, 1.0 - exp(-8.0 * delta))
+	# Screen shake: squared, so small kicks stay subtle and blasts really hit.
+	_shake = maxf(_shake - delta * 2.5, 0.0)
+	var s := _shake * _shake * 0.35
+	_camera.h_offset = randf_range(-s, s)
+	_camera.v_offset = randf_range(-s, s)
 
 
 ## Lays the wizard over onto the ramp face and leans them into the turn.
@@ -507,8 +533,9 @@ func _update_progress() -> void:
 	if course == null or not (is_on_floor() or is_surfing()):
 		return
 	var points: Array = course.checkpoints
+	var here := _progress()
 	for i in range(points.size() - 1, -1, -1):
-		if global_position.z > (points[i] as Vector3).z - 5.0:
+		if here > course.checkpoint_progress(i) - 5.0:
 			_checkpoint = i
 			return
 
@@ -533,6 +560,8 @@ func respawn(index: int) -> void:
 	_dash_ready = true
 	_dash_timer = 0.0
 	rotation.y = spawn_yaw
+	if course != null and index < course.checkpoints.size():
+		rotation.y += course.checkpoint_heading(index)
 	_pitch = 0.0
 	_cam_pivot.rotation.x = 0.0
 
@@ -679,8 +708,38 @@ func collect_coin(value: int) -> void:
 	_coins += value
 
 
+## How far along the course you are: z on a straight level, along the track
+## on Endless.
+func _progress() -> float:
+	return course.progress_of(global_position) if course != null else global_position.z
+
+
+func shake(amount: float) -> void:
+	_shake = minf(_shake + amount, 1.5)
+
+
+## An elite down: a heavy shake and a few frames of hit-stop, so it lands.
+func big_kill() -> void:
+	shake(0.9)
+	Engine.time_scale = 0.08
+	get_tree().create_timer(0.07, true, false, true).timeout.connect(
+		func() -> void: Engine.time_scale = 1.0)
+
+
+func arsenal() -> Arsenal:
+	return _arsenal
+
+
 func add_kill() -> void:
 	_kills += 1
+	# XP comes straight from the kill, worth more the faster you are going.
+	# Not from coins: at surf speed you fly past most of them.
+	if _arsenal != null:
+		_arsenal.add_xp(2 + get_multiplier())
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	if flat.length() > 5.0:
+		velocity += flat.normalized() * kill_boost
+	shake(0.12)
 	flow().on_kill()
 	if item("chain_lightning") > 0 and not _chaining:
 		_chain_from(get_meta("last_kill_at", global_position))
@@ -761,10 +820,12 @@ func reset_score() -> void:
 	_coins = 0
 	_kills = 0
 	_distance = 0.0
-	_run_start_z = global_position.z
+	_run_start_z = _progress()
 	flow().reset()
 	if _inventory != null:
 		_inventory.reset()
+	if _arsenal != null:
+		_arsenal.reset()
 	_air_jumps = 0
 
 

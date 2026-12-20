@@ -111,6 +111,8 @@ func _process(delta: float) -> void:
 	_rain.global_position = player.global_position + Vector3(0.0, 28.0, 0.0) \
 		+ Vector3(player.velocity.x, 0.0, player.velocity.z) * 0.5
 	var wet := clampf(1.0 - _depth * 3.0, 0.0, 1.0)
+	if course != null and course.sheltered(player.global_position):
+		wet = 0.0
 	var rain := wet if rain_enabled else 0.0
 	_rain.emitting = rain > 0.02
 	_rain.amount_ratio = rain

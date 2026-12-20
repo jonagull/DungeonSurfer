@@ -41,14 +41,48 @@ func _ready() -> void:
 
 ## Below this height at z the player has fallen off. -INF when the level does
 ## not define one, and the player falls back to its air timer.
-func kill_height(z: float) -> float:
+func kill_height(p: Vector3) -> float:
 	if _level != null and _level.has_method("kill_height"):
-		return _level.kill_height(z)
+		return _level.kill_height(p)
 	return -INF
 
 
 ## 0 at the top of the level, 1 deep underground. Levels that do not descend
 ## (everything hand-built so far) stay at 0.
+## How far along the course a point is. Plain z on a straight, hand-built
+## level; along the track on Endless, where the track turns.
+func progress_of(p: Vector3) -> float:
+	if _level != null and _level.has_method("track_z"):
+		return _level.track_z(p)
+	return p.z
+
+
+func checkpoint_progress(i: int) -> float:
+	if _level != null and _level.has_method("checkpoint_track_z"):
+		return _level.checkpoint_track_z(i)
+	return checkpoints[i].z
+
+
+## Which way the track runs at a checkpoint, as a yaw from +Z.
+func checkpoint_heading(i: int) -> float:
+	if _level != null and _level.has_method("checkpoint_heading"):
+		return _level.checkpoint_heading(i)
+	return 0.0
+
+
+## Top speed for a player at `level`, where the level caps it (Endless);
+## INF elsewhere, so hand-built maps keep their full speed.
+func speed_cap(level: int) -> float:
+	if _level != null and _level.has_method("speed_cap"):
+		return _level.speed_cap(level)
+	return INF
+
+
+## True where a roof keeps the rain off (Endless, past the castle gate).
+func sheltered(p: Vector3) -> bool:
+	return _level != null and _level.has_method("sheltered") and _level.sheltered(p)
+
+
 func depth_at(y: float) -> float:
 	if _level != null and _level.has_method("depth_at"):
 		return _level.depth_at(y)

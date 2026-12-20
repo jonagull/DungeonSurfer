@@ -16,6 +16,9 @@ func _ready() -> void:
 	_main = load("res://main.tscn").instantiate()
 	add_child(_main)
 	_player = _main.get_node("Player")
+	# These checks are about firing by hand; the auto weapons would fire too.
+	_player.auto_attack = false
+	_player.arsenal().enabled = false
 	var course: SurfCourse = _main.get_node("Course")
 	course.build_map(course.index_of("Castle Approach"))
 	await get_tree().physics_frame

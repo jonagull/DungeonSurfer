@@ -48,6 +48,13 @@ class_name SurfCurvedRamp
 	set(v):
 		shift = v
 		_rebuild()
+## Real turn, in degrees: the centre line arcs round by this much, so the
+## track leaves heading a new way. + turns toward +X. Sections stay square to
+## the curve, so the walls bank round the corner.
+@export_range(-90.0, 90.0, 0.5) var turn := 0.0:
+	set(v):
+		turn = v
+		_rebuild()
 ## Ridge instead of channel: the top edge sits on the centre line and the
 ## wall faces *outward*, so a left and a right wall back to back make a CS-style
 ## wedge you can surf on either side.
@@ -69,7 +76,13 @@ const STEP := 3.0
 ## The channel's centre line at fraction u (0..1), in local space.
 func centre(u: float) -> Vector3:
 	var sweep := u * u * (3.0 - 2.0 * u)
-	return Vector3(bend * sin(PI * u) + shift * sweep, -drop * u + _sag(u), u * length)
+	var plan := Vector3(0.0, 0.0, u * length)
+	if absf(turn) > 0.01:
+		# Constant-curvature arc of the same length.
+		var th := deg_to_rad(turn)
+		var r := length / th
+		plan = Vector3(r * (1.0 - cos(th * u)), 0.0, r * sin(th * u))
+	return plan + Vector3(bend * sin(PI * u) + shift * sweep, -drop * u + _sag(u), 0.0)
 
 
 func _sag(u: float) -> float:

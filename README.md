@@ -264,6 +264,68 @@ the HUD). Play it in arcade mode (**G**) so a fall ends the run and the score
 counts. `test_endless` checks same-seed determinism, streaming, and that every
 generated checkpoint catches a falling player across three seeds.
 
+Every run starts in the **keep** (`_castle()`): a walled courtyard on the
+castle top with towers, braziers and the brief over the gate. Jump through the
+gate and you are heading down into the dungeon: from the second wave on, a
+vaulted roof closes over the track, and the atmosphere is fully underground
+after 450 m of descent (`descent_depth`). The Fireball reaches 55 m at level 1,
++20 m per level, so it does not open fire the moment you spawn.
+
+The track turns for real: some waves arc 25-40 degrees (`turn` on
+`blocks/curved_ramp.gd`) and everything after them is built in a rotated frame,
+never more than `max_heading` (70) off the start direction. Inside a piece the
+coordinates are still "track space" (z = how far along), so checkpoints, the
+fall check and distance use `course.progress_of()` rather than world z. Every
+~6 pieces a **mob pad** (`_arena`) packs 6-24 goblins onto a wide pad to bhop
+through. Stone **canyon walls** run outboard of every wave; they are scenery,
+with no collision.
+
+## Auto weapons, XP and the swarm
+
+`player/arsenal.gd` fires every weapon you own by itself (`auto_attack` on the
+Player turns that off); the left mouse button fires an aimed shot on top.
+
+**Top speed grows with your level on Endless**: 28 m/s (~1100 u/s) at level 1,
++3.5 m/s per level (`start_speed_cap`, `speed_cap_per_level` on the level),
+eased rather than clipped. The HUD shows the current cap under the XP bar.
+Hand-built maps are not capped. Waves are ~30% smaller than they were (faces
+28 m, `ramp_width`), closer to CS surf next to the wizard. Chests only drift to
+you inside 7 m, the first is guaranteed by wave 6, then about 1 wave in 14.
+Kills are XP (2 + your speed tier); levels take 30, 59, 96, 141... XP, so each one is harder to reach than the last; each level pauses for a pick of three cards (`ui/level_up.gd`,
+keys **1-3** or click), weapons weighted over items.
+
+| Weapon | What it does | Levels buy |
+|---|---|---|
+| **Fireball** (start) | A fireball at the nearest enemy every 1.4 s, leading movers | more fireballs, faster, +20 m reach |
+| **Orbiting Flames** | Flames circle you and burn what they touch | more flames, wider |
+| **Fire Nova** | Ring of fire kills everything near you | bigger, more often |
+| **Storm Call** | Lightning strikes enemies within 90 m | more strikes |
+| **Fire Trail** | Burning ground behind you | wider, burns longer |
+| **Cone of Fire** | Breathes fire ahead along your travel, only when something is in it | longer, wider, more often |
+
+Quick Cast speeds all of them; Big Bolts widens every area.
+
+**Wisps** (`blocks/wisp.gd`) never chase. `course/director.gd` hangs packs of
+them over the track ahead (`centre_at()` on the level gives the centre line),
+each patrolling back and forth across it: moving targets to shoot or thread
+between, costing speed if you fly into one. Packs come every ~90 m at the
+start, tightening to ~30 m and growing to 5-6 by 3 km. **Bombers** (orange,
+pulsing) blow up when you pass within 5 m and throw you sideways -- shot first,
+the blast clears the pack around them. **Elites** (big and gold, every 400 m)
+take 6 hits and drop a chest, with hit-stop on the kill. Every kill shoves you
+`kill_boost` (0.5) m/s forward and shakes the camera; 3+ kills in 2.5 s show a
+streak counter. Speed milestones (1000 u/s, 2000...) and passing your saved
+best distance are called out on screen.
+
+Under the roof the dungeon is dressed: stone ribs across the vault, torches
+bracketed to the walls (alternating sides), red banners. The roof sits 50 m
+over the walls near the castle and comes down to 16 m deep below, and no rain
+falls under it (`sheltered()`). The fireball sound is synthesised in
+`tools/make_sounds.py`: an air rush, low rumble and crackle.
+`test_arsenal` checks every weapon kills, gold
+levels you up, wisps arrive, the swarm grows, and Endless turns and has mob
+pads.
+
 ## Arcade score and flow
 
 `player/flow.gd` owns the run score. The **flow multiplier** (1 to 8) rises

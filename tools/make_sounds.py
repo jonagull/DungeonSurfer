@@ -140,16 +140,36 @@ def thunder(rng):
 
 
 def fireball(rng):
-    n = int(0.5 * SR)
+    """A game fireball: a fast "fwoosh" of rushing air, a low rumble under it
+    and fire crackle on top. Has its own generator so retuning it never
+    changes the sounds made after it."""
+    noise(int(0.5 * SR), rng)            # keep the shared sequence as it was
+    r = random.Random(4242)
+    n = int(0.65 * SR)
+    # Rush: cutoff jumps up fast and falls slowly -- the air being shoved.
     def fc(t):
-        return 300 + 2200 * math.sin(math.pi * min(t / 0.5, 1.0)) ** 2
-    nz = sweep_lowpass(noise(n, rng), fc)
+        return 450 + 3200 * math.exp(-t / 0.12) * min(t / 0.025, 1.0)
+    rush = sweep_lowpass(noise(n, r), fc)
+    # Rumble: heavy low noise, the body of the flame.
+    rumble = lowpass(lowpass(noise(n, r), 160), 160)
+    # Crackle: sparse pops, highpassed so they spit.
+    pops = [0.0] * n
+    for _ in range(70):
+        at = int(r.uniform(0.0, 0.45) * SR)
+        amp = r.uniform(0.4, 1.0) * math.exp(-at / SR / 0.2)
+        for k in range(min(90, n - at)):
+            pops[at + k] += amp * math.exp(-k / 14.0) * (1 if k % 2 else -1)
+    crackle = highpass(pops, 1800)
     xs = []
     for i in range(n):
         t = i / SR
-        body = math.sin(2 * math.pi * (140 - 60 * t) * t) * 0.25
-        xs.append((nz[i] * 1.4 + body) * env(t, 0.03, 0.18))
-    return normalize(xs, 0.7)
+        thump = math.sin(2 * math.pi * (95 - 45 * t) * t) * env(t, 0.004, 0.06)
+        x = rush[i] * 1.6 * env(t, 0.012, 0.16) \
+            + rumble[i] * 9.0 * env(t, 0.02, 0.22) \
+            + crackle[i] * 0.5 \
+            + thump * 0.6
+        xs.append(math.tanh(1.8 * x))    # saturate: warmer, louder
+    return normalize(xs, 0.75)
 
 
 def kill(rng):

@@ -11,6 +11,9 @@ class_name Chest
 ## How much the roll favours rare tiers, 0..1. The track raises it with depth.
 @export_range(0.0, 1.0, 0.05) var luck := 0.0
 @export var pickup_radius := 4.0
+## Inside this range it drifts to you. Short: you have to ride at it.
+@export var magnet_range := 7.0
+@export var magnet_speed := 90.0
 
 var _opened := false
 var _t := 0.0
@@ -33,8 +36,11 @@ func _physics_process(delta: float) -> void:
 	var player := get_tree().get_first_node_in_group("player") as Node3D
 	if player == null:
 		return
-	if player.global_position.distance_to(global_position + Vector3(0, 0.8, 0)) < pickup_radius:
+	var to := player.global_position - (global_position + Vector3(0, 0.8, 0))
+	if to.length() < pickup_radius:
 		open()
+	elif to.length() < magnet_range:
+		global_position += to.normalized() * minf(magnet_speed * delta, to.length())
 
 
 func open() -> void:

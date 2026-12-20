@@ -17,10 +17,14 @@ func _ready() -> void:
 	await get_tree().physics_frame
 	course.build_map(course.index_of("Endless"))
 	await get_tree().physics_frame
+	# Track checks only. With 80 pieces built at once the crowds and the auto
+	# weapons scanning them all would make this take many minutes.
+	player.arsenal().enabled = false
 
 	for s in SEEDS:
 		var level: SurfEndless = course.get_child(0)
 		level.track_seed = s
+		level.swarm = false
 		level.build_ahead = 14000.0   # past piece 40 plus 10+ more
 		level._ready()   # re-roll with the fixed seed
 		# Before the catch check: riding the checkpoints frees early pieces.
@@ -46,6 +50,8 @@ func _ready() -> void:
 func _ramps(level: Node) -> Array:
 	var out := []
 	for piece in level.get_children():
+		if piece is Node3D:
+			out.append(["frame", (piece as Node3D).transform])
 		for n in piece.get_children():
 			if n is SurfRamp:
 				out.append([n.position, n.length, n.side])
@@ -62,6 +68,7 @@ func _check_deterministic() -> void:
 	for s in [4821, 4821, 4822]:
 		var level: SurfEndless = scene.instantiate()
 		level.track_seed = s
+		level.swarm = false
 		add_child(level)
 		tracks.append(_ramps(level))
 		level.free()
@@ -94,16 +101,22 @@ func _check_checkpoints_catch(player: SurfPlayer, course: SurfCourse, s: int) ->
 func _check_streaming(player: SurfPlayer, course: SurfCourse) -> void:
 	var level: SurfEndless = course.get_child(0)
 	level.build_ahead = 1500.0
-	var first := level.get_child(1)   # child 0 is the start pad
+	# The first track piece: the start pad and the castle never stream out.
+	var first: Node = null
+	for c in level.get_children():
+		if c.name.begins_with("Piece"):
+			first = c
+			break
 	# Teleport far down the track and let it catch up.
 	var far: Vector3 = course.checkpoints[-1]
+	var far_t: float = level.checkpoint_z[-1]
 	player.global_position = far
 	for tick in 5:
 		await get_tree().physics_frame
-	var ahead: float = course.checkpoints[-1].z
-	print("streaming: player z=%.0f, track built to z=%.0f, %d pieces live" % [
-		far.z, ahead, level.get_child_count()])
-	if ahead < far.z + 1000.0:
+	var ahead: float = level.checkpoint_z[-1]
+	print("streaming: player at track z=%.0f, track built to z=%.0f, %d pieces live" % [
+		far_t, ahead, level.get_child_count()])
+	if ahead < far_t + 1000.0:
 		_failures.append("track did not extend ahead of the player")
 	if is_instance_valid(first) and not first.is_queued_for_deletion():
 		_failures.append("pieces behind the player were not freed")
@@ -191,11 +204,11 @@ func _check_bottom_below_track(level: SurfEndless, s: int) -> void:
 					var along := ramp.length * k / 10.0
 					var p: Vector3 = ramp.bottom_point(along)
 					samples += 1
-					if level.kill_height(p.z) > p.y - 5.0:
+					if level.kill_height(piece.to_global(p)) > p.y - 5.0:
 						bad += 1
 			elif n is SurfPlatform and not n.is_in_group("tower"):
 				samples += 1
-				if level.kill_height(n.position.z) > n.position.y - 5.0:
+				if level.kill_height(piece.to_global(n.position)) > n.position.y - 5.0:
 					bad += 1
 	print("seed %d: respawn floor below the track at %d/%d samples" % [s, samples - bad, samples])
 	if bad > 0:
@@ -216,7 +229,7 @@ func _check_drop_respawns(player: SurfPlayer, course: SurfCourse) -> void:
 	var fell := [false]
 	var on_fell := func() -> void: fell[0] = true
 	player.fell.connect(on_fell)
-	player.global_position = mid + Vector3(0.0, -2.0, 0.0)
+	player.global_position = piece.to_global(mid) + Vector3(0.0, -2.0, 0.0)
 	player.velocity = Vector3.ZERO
 	var ticks := 0
 	for tick in 120 * 4:
@@ -237,6 +250,9 @@ func _check_descent(level: SurfEndless, s: int) -> void:
 	var deep_torches := 0
 	var deepest := 0.0
 	for piece in level.get_children():
+		# Track pieces only: the castle's gate braziers are meant to be there.
+		if not piece.name.begins_with("Piece"):
+			continue
 		# Torches only: a chest's own glow is not a torch.
 		var lights := 0
 		for light in piece.find_children("*", "OmniLight3D", true, false):
@@ -276,26 +292,42 @@ func _check_no_snags(player: SurfPlayer, course: SurfCourse) -> void:
 	var snags := 0
 	var shapes := {}
 	var low_exit := 0
+	var fell := [false]
+	var on_fell := func() -> void: fell[0] = true
+	player.fell.connect(on_fell)
 	for piece in level.get_children():
-		if not piece.has_meta("shape") or rides >= 24:
+		if not piece.has_meta("shape") or rides >= 40:
 			continue
 		for n in piece.get_children():
-			if not (n is SurfCurvedRamp):
+			# Goblins die to the auto weapons mid-ride, so a child can be gone.
+			if not is_instance_valid(n) or not (n is SurfCurvedRamp):
 				continue
 			var ramp: SurfCurvedRamp = n
 			rides += 1
 			shapes[piece.get_meta("shape")] = true
-			var start: Vector3 = level.to_global(ramp.surface_point(6.0, ramp.width * 0.35, 1.2))
-			var ahead: Vector3 = level.to_global(ramp.surface_point(12.0, ramp.width * 0.35, 1.2))
+			var start: Vector3 = piece.to_global(ramp.surface_point(6.0, ramp.width * 0.35, 1.2))
+			var ahead: Vector3 = piece.to_global(ramp.surface_point(12.0, ramp.width * 0.35, 1.2))
 			player.global_position = start
 			player.velocity = (ahead - start).normalized() * 25.0
 			player._air_time = 0.0
+			fell[0] = false
 			var last := player.get_horizontal_speed()
-			var end_z: float = level.to_global(ramp.bottom_point(ramp.length)).z
+			# Track space, so a wave that turns is measured along the turn.
+			var end_z: float = ramp.bottom_point(ramp.length).z
 			for tick in 120 * 12:
 				await get_tree().physics_frame
+				# This rider never strafes, so it slides off the face sooner or
+				# later; once it has fallen the ride is over, not stalled.
+				if fell[0]:
+					break
 				var v := player.get_horizontal_speed()
-				if player.is_surfing() and last > 10.0 and v < last * 0.6:
+				# Only a stop against the ramp being ridden is a snag: a rider
+				# tumbling off it can hit anything.
+				var on_ramp := false
+				for c in player.get_slide_collision_count():
+					if player.get_slide_collision(c).get_collider() == ramp:
+						on_ramp = true
+				if on_ramp and last > 10.0 and v < last * 0.6:
 					snags += 1
 					var hit := ""
 					for c in player.get_slide_collision_count():
@@ -305,12 +337,14 @@ func _check_no_snags(player: SurfPlayer, course: SurfCourse) -> void:
 						piece.name, piece.get_meta("shape"), last, v, str(player.global_position.snapped(Vector3.ONE)), hit])
 					break
 				last = v
-				if player.global_position.z > end_z:
+				if level.track_z(player.global_position) > end_z:
 					break
 				if not player.is_surfing() and not player.is_on_floor() and player._air_time > 1.0:
 					break
-			if player.global_position.z < end_z - 5.0 and player.get_horizontal_speed() < 5.0:
+			if not fell[0] and level.track_z(player.global_position) < end_z - 5.0 \
+					and player.get_horizontal_speed() < 5.0:
 				low_exit += 1
+	player.fell.disconnect(on_fell)
 	print("snag check: %d rides over shapes %s, %d snags, %d stalled" % [
 		rides, str(shapes.keys()), snags, low_exit])
 	if snags > 0:
