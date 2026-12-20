@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Endless track direction</title>
+<meta name="claude:search" content="A design direction page for a surf game's endless procedural track. It shows the run as a side-view profile from a castle courtyard down stairs into a dungeon, then the planned piece types: down-waves, kicker ramps that launch you up, pillar slaloms, arenas, and editor-built set pieces. Dark dungeon palette with torch orange and arcane blue diagrams, like a level design one-pager.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700&family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#16121a;--bg2:#1f1923;--ink:#efe8e1;--dim:#a99f97;--stone:#6f655f;--stone2:#4a423e;--torch:#ff8a3d;--arc:#7fd3ff;--gob:#8bc34a}
+:root[data-theme=light]{color-scheme:dark}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+h1,h2{font-family:Cinzel,Georgia,serif;line-height:1.05;margin:0 0 12px}
+h1{font-size:clamp(32px,5vw,52px)}
+h2{font-size:clamp(24px,3vw,34px)}
+h3{font-size:19px;margin:0 0 6px}
+p{max-width:68ch;margin:0 0 12px}
+.dim{color:var(--dim)}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:Figtree,system-ui,sans-serif}
+.hero{background:linear-gradient(#251c2b,var(--bg))}
+.lede{font-size:18px}
+.alt{background:var(--bg2)}
+.grid{display:grid;gap:clamp(20px,3vw,40px);grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));align-items:start}
+figure{margin:0}
+figcaption{color:var(--dim);font-size:15px;margin-top:8px}
+.rhythm{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
+.rhythm span{padding:10px 14px;border-radius:6px;font-weight:600;font-size:15px;color:#16121a}
+.w{background:var(--arc)}.k{background:var(--torch)}.a{background:var(--gob)}.s{background:#c9b8a8}.p{background:#d9a6ff}
+ol.steps{list-style:none;padding:0;margin:0;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+ol.steps li{background:var(--bg);border-radius:8px;padding:18px}
+ol.steps b{display:block;font-size:17px;margin-bottom:4px}
+.who{font-size:14px;font-weight:600;color:var(--torch)}
+.who.me{color:var(--arc)}
+.bars{display:grid;gap:10px;margin-top:12px}
+.bar{display:grid;grid-template-columns:minmax(120px,220px) 1fr;gap:12px;align-items:center}
+.bar div{height:30px;border-radius:5px;background:var(--torch);display:flex;align-items:center;padding-left:10px;font-weight:600;color:#16121a;font-size:14px;white-space:nowrap}
+.bar:nth-child(n+2) div{background:var(--arc)}
+.bar:nth-child(n+4) div{background:#c9b8a8}
+.q{border-left:3px solid var(--torch);padding-left:14px;margin:10px 0}
+</style>
+</head>
+<body>
+
+<header class="band hero">
+<div class="in">
+<h1>Descend, launch, weave, fight</h1>
+<p class="lede">Where the endless track goes next. Today the generator strings together down-waves, landing pads and arenas. The plan adds two new piece types, the kicker and the pillar slalom, a rhythm that decides their order, and a folder of editor-built set pieces that I start and you tweak.</p>
+
+<figure>
+<svg viewBox="0 0 1200 430" role="img" aria-label="Side view of one run: courtyard, stairs into the basement, two down-waves, a kicker launching the player over a goblin tower, an arena with rocks and a chest, then a pillar slalom deeper down.">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3142"/><stop offset="1" stop-color="#0f0b12"/></linearGradient>
+<linearGradient id="ramp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a7f78"/><stop offset="1" stop-color="#4a423e"/></linearGradient>
+<marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff8a3d"/></marker>
+</defs>
+<rect width="1200" height="430" fill="url(#sky)"/>
+<!-- far cliffs -->
+<path d="M0 300 L60 220 L120 260 L200 190 L260 240 L330 200 L420 280 L520 250 L600 300 L700 270 L820 320 L900 300 L1000 340 L1100 330 L1200 360 L1200 430 L0 430Z" fill="#241d29"/>
+<!-- courtyard -->
+<rect x="20" y="70" width="120" height="16" fill="#8a7f78"/>
+<rect x="20" y="20" width="14" height="50" fill="#6f655f"/>
+<path d="M118 70 V34 a14 14 0 0 1 28 0 V70" fill="none" stroke="#8a7f78" stroke-width="8"/>
+<circle cx="60" cy="58" r="6" fill="#ff8a3d"/>
+<text x="20" y="108" fill="#efe8e1" font-size="13" font-weight="600">Courtyard spawn</text>
+<!-- stairs + tunnel -->
+<path d="M140 86 L150 86 L150 92 L160 92 L160 98 L170 98 L170 104 L180 104 L180 110 L190 110 L190 116 L240 116 L240 126 L140 126Z" fill="#6f655f"/>
+<path d="M140 62 L190 92 L240 92 L240 98 L190 98 L140 68Z" fill="#4a423e"/>
+<circle cx="200" cy="104" r="3.5" fill="#ff8a3d"/><circle cx="226" cy="104" r="3.5" fill="#ff8a3d"/>
+<text x="150" y="146" fill="#efe8e1" font-size="13" font-weight="600">Basement stairs</text>
+<!-- wave 1 -->
+<path d="M244 120 Q300 120 330 190 Q360 250 420 250 L420 262 Q350 262 318 196 Q292 132 244 132Z" fill="url(#ramp)"/>
+<!-- wave 2 -->
+<path d="M430 236 Q480 236 505 290 Q530 340 585 340 L585 352 Q522 352 495 296 Q472 248 430 248Z" fill="url(#ramp)"/>
+<text x="330" y="292" fill="#7fd3ff" font-size="13" font-weight="600">Down-waves: build speed</text>
+<!-- kicker -->
+<path d="M592 330 Q640 340 660 330 Q690 312 700 270 L712 272 Q702 320 668 342 Q640 354 592 342Z" fill="#8a7f78"/>
+<rect x="652" y="318" width="26" height="6" fill="#ff8a3d" transform="rotate(-28 665 321)"/>
+<!-- flight arc -->
+<path d="M705 262 Q760 150 840 240" fill="none" stroke="#ff8a3d" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#ah)"/>
+<text x="690" y="160" fill="#ff8a3d" font-size="14" font-weight="800">Kicker: launch up</text>
+<!-- goblin tower under arc -->
+<rect x="752" y="250" width="22" height="110" fill="#4a423e"/>
+<rect x="746" y="244" width="34" height="8" fill="#6f655f"/>
+<circle cx="763" cy="236" r="6" fill="#8bc34a"/>
+<!-- catch net for misses -->
+<path d="M712 380 L820 380" stroke="#6f655f" stroke-width="6"/>
+<text x="700" y="400" fill="#a99f97" font-size="12">catch ramp if you miss</text>
+<!-- landing wave into arena -->
+<path d="M838 244 Q870 244 885 280 Q898 312 930 312 L930 322 Q892 322 876 286 Q864 254 838 254Z" fill="url(#ramp)"/>
+<!-- arena -->
+<rect x="935" y="320" width="150" height="14" fill="#9a6b55"/>
+<ellipse cx="960" cy="318" rx="9" ry="6" fill="#6f655f"/><ellipse cx="1010" cy="317" rx="11" ry="7" fill="#6f655f"/>
+<circle cx="980" cy="312" r="5" fill="#8bc34a"/><circle cx="1030" cy="312" r="5" fill="#8bc34a"/><circle cx="1050" cy="312" r="5" fill="#8bc34a"/>
+<rect x="1062" y="309" width="12" height="9" fill="#ffc94a"/>
+<text x="940" y="356" fill="#8bc34a" font-size="13" font-weight="600">Arena: rocks, goblins, chest</text>
+<!-- slalom pillars deeper -->
+<rect x="1110" y="150" width="20" height="280" fill="#3a3238"/>
+<rect x="1155" y="120" width="24" height="310" fill="#332b31"/>
+<text x="1100" y="110" fill="#d9a6ff" font-size="13" font-weight="600">Slalom</text>
+</svg>
+<figcaption>One run, side view. The track keeps going down overall; a kicker sends you up for a moment, then lands you on the next down-ramp.</figcaption>
+</figure>
+</div>
+</header>
+
+<section class="band alt" id="pieces">
+<div class="in">
+<h2>Two new pieces</h2>
+<div class="grid">
+
+<figure>
+<h3>Kicker: a wave that throws you up</h3>
+<svg viewBox="0 0 520 300" role="img" aria-label="Kicker side view: the down-ramp curves up into a lip with a boost strip; the flight arc clears a goblin tower and lands on the next down-ramp; a catch ramp below catches misses.">
+<defs><marker id="ah2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff8a3d"/></marker>
+<marker id="ah3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#a99f97"/></marker></defs>
+<path d="M10 60 Q90 60 130 170 Q160 240 210 240 Q250 240 270 170 L284 174 Q262 254 210 254 Q150 254 118 176 Q82 74 10 74Z" fill="#8a7f78"/>
+<rect x="232" y="214" width="34" height="7" fill="#ff8a3d" transform="rotate(-62 249 218)"/>
+<text x="150" y="280" fill="#ff8a3d" font-size="13" font-weight="600">boost strip before the lip</text>
+<path d="M276 160 Q330 20 420 140" fill="none" stroke="#ff8a3d" stroke-width="3" stroke-dasharray="7 6" marker-end="url(#ah2)"/>
+<rect x="335" y="130" width="22" height="130" fill="#4a423e"/><circle cx="346" cy="122" r="7" fill="#8bc34a"/>
+<text x="362" y="200" fill="#efe8e1" font-size="12">goblin tower</text>
+<path d="M412 142 Q450 142 470 190 Q480 214 510 214 L510 226 Q474 226 460 194 Q444 154 412 154Z" fill="#8a7f78"/>
+<path d="M280 182 Q300 230 330 280" fill="none" stroke="#a99f97" stroke-width="2" stroke-dasharray="4 5" marker-end="url(#ah3)"/>
+<path d="M300 288 L440 288" stroke="#6f655f" stroke-width="7"/>
+<text x="380" y="276" fill="#a99f97" font-size="12">catch ramp</text>
+<text x="10" y="44" fill="#7fd3ff" font-size="13" font-weight="600">2+ waves before it: you arrive fast</text>
+</svg>
+<figcaption>Riding up a ramp turns speed into height; the engine already does this. The three safeguards: kickers only after two down-waves, a boost strip before the lip, and a catch ramp under the jump so a slow player isn't killed. About 1.5 hours.</figcaption>
+</figure>
+
+<figure>
+<h3>Pillar slalom: fly around giants</h3>
+<svg viewBox="0 0 520 300" role="img" aria-label="Slalom top view: a channel with three pillars; every pillar leaves one gap of at least 12 metres; a weaving line goes around them.">
+<defs><marker id="ah4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#d9a6ff"/></marker></defs>
+<rect x="10" y="40" width="500" height="220" fill="#241d29"/>
+<rect x="10" y="30" width="500" height="10" fill="#6f655f"/><rect x="10" y="260" width="500" height="10" fill="#6f655f"/>
+<circle cx="140" cy="100" r="40" fill="#4a423e"/><circle cx="130" cy="92" r="40" fill="#6f655f"/>
+<circle cx="280" cy="200" r="44" fill="#4a423e"/><circle cx="270" cy="192" r="44" fill="#6f655f"/>
+<circle cx="420" cy="95" r="36" fill="#4a423e"/><circle cx="410" cy="88" r="36" fill="#6f655f"/>
+<path d="M20 150 Q80 210 140 200 Q200 190 250 120 Q290 70 340 110 Q380 150 420 180 Q470 210 505 150" fill="none" stroke="#d9a6ff" stroke-width="3" marker-end="url(#ah4)"/>
+<path d="M140 145 V255" stroke="#7fd3ff" stroke-width="2"/><text x="148" y="235" fill="#7fd3ff" font-size="12" font-weight="600">≥ 12 m gap</text>
+<path d="M280 45 V150" stroke="#7fd3ff" stroke-width="2"/><text x="288" y="66" fill="#7fd3ff" font-size="12" font-weight="600">≥ 12 m gap</text>
+<text x="20" y="24" fill="#efe8e1" font-size="13" font-weight="600">top view, you travel left to right</text>
+</svg>
+<figcaption>One to three giant pillars standing in the channel or between pads. Every pillar leaves one side open by at least 12 m, and a test checks that on every seed. It's built as a scene, so you can reshape the pillars. About 1 hour.</figcaption>
+</figure>
+</div>
+</div>
+</section>
+
+<section class="band" id="lines">
+<div class="in">
+<div class="grid">
+<div>
+<h2>Your early jump stays, and pays</h2>
+<p>Jumping off a ramp early to skip the rest of it is how good surfers play. Keep it as the fast line, and make sure the slow line still works:</p>
+<p><b style="color:var(--arc)">Safe line.</b> Ride the whole ramp. It's slower, and it never kills you.</p>
+<p><b style="color:var(--torch)">Fast line.</b> Jump off early. Chests and floating goblin platforms sit on that arc, so the skill earns points.</p>
+<p><b>Teaching.</b> On the first few waves, a trail of coins traces the fast-line arc. New players learn it by following the coins, with no text.</p>
+</div>
+<figure>
+<svg viewBox="0 0 520 260" role="img" aria-label="Side view of one wave: the safe line rides the full ramp, the fast line leaves early in an arc that passes a chest and a floating goblin platform, with a coin trail along it.">
+<path d="M10 40 Q120 40 180 150 Q230 230 320 230 L510 230 L510 244 L320 244 Q220 244 168 156 Q112 54 10 54Z" fill="#8a7f78"/>
+<path d="M14 30 Q120 30 175 132 Q226 220 330 220 L500 220" fill="none" stroke="#7fd3ff" stroke-width="3"/>
+<text x="330" y="212" fill="#7fd3ff" font-size="13" font-weight="600">safe line</text>
+<path d="M100 40 Q230 -10 380 160" fill="none" stroke="#ff8a3d" stroke-width="3" stroke-dasharray="7 6"/>
+<g fill="#ffc94a"><circle cx="150" cy="22" r="4"/><circle cx="190" cy="16" r="4"/><circle cx="230" cy="20" r="4"/><circle cx="268" cy="34" r="4"/><circle cx="302" cy="58" r="4"/><circle cx="334" cy="92" r="4"/></g>
+<rect x="244" y="22" width="18" height="13" fill="#ffc94a" stroke="#16121a"/>
+<rect x="320" y="110" width="60" height="7" fill="#6f655f"/><circle cx="340" cy="102" r="6" fill="#8bc34a"/><circle cx="360" cy="102" r="6" fill="#8bc34a"/>
+<text x="392" y="120" fill="#efe8e1" font-size="12">floating goblins</text>
+<text x="270" y="18" fill="#ff8a3d" font-size="13" font-weight="600">fast line + coin trail</text>
+<text x="200" y="50" fill="#efe8e1" font-size="12">chest</text>
+</svg>
+<figcaption>New players survive on the safe line. Experts get the chest and the kills on the fast line.</figcaption>
+</figure>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="rhythm">
+<div class="in">
+<h2>A rhythm, not a dice roll</h2>
+<p>Today each piece is rolled independently. Instead, the generator follows a pattern, so a run flows from building speed, to spending it, to fighting:</p>
+<div class="rhythm" aria-label="Example rhythm">
+<span class="w">Wave</span><span class="w">Wave</span><span class="k">Kicker</span><span class="a">Arena</span><span class="s">Slalom</span><span class="w">Wave</span><span class="p">Set-piece pad</span><span class="w">Wave</span><span class="k">Kicker</span><span class="a">Arena</span>
+</div>
+<p class="dim">Deeper in the run, the pattern gets denser: fewer plain waves and more kickers, slaloms and arenas.</p>
+</div>
+</section>
+
+<section class="band" id="assets">
+<div class="in">
+<h2>I start the assets, you tweak them</h2>
+<p>You don't build anything from scratch. Each piece is a normal Godot scene in a <code>setpieces/</code> folder, so you change it by dragging things around in the editor.</p>
+<ol class="steps">
+<li><span class="who me">Claude</span><b>Builds the folder and the loader</b>The generator picks a random scene for each pad or arena. A test rejects any scene that blocks the lane through.</li>
+<li><span class="who me">Claude</span><b>Ships 3 starter scenes</b>A ruin you fly through, a rock garden, and a goblin camp with a hut. Each one has marker nodes for chests, goblins and rocks.</li>
+<li><span class="who">You</span><b>Open one, move things, save</b>Drag a marker and the chest appears there next run. Duplicate a scene to make a new variant. Drop in any <code>.glb</code> model.</li>
+</ol>
+</div>
+</section>
+
+<section class="band alt" id="order">
+<div class="in">
+<h2>Build order</h2>
+<div class="bars">
+<div class="bar"><span>1. Kicker</span><div style="width:60%">1.5 h</div></div>
+<div class="bar"><span>2. Pillar slalom</span><div style="width:40%">1 h</div></div>
+<div class="bar"><span>3. Rhythm pattern</span><div style="width:30%">45 min</div></div>
+<div class="bar"><span>4. Set-piece folder + 3 scenes</span><div style="width:80%">2 h</div></div>
+</div>
+<p class="dim" style="margin-top:14px">About 5 hours in total. The kicker comes first because it changes how a run feels the most.</p>
+<h3 style="margin-top:24px">Your call</h3>
+<p class="q">Kicker first, or a different order?</p>
+<p class="q">Should a kicker sometimes launch you onto a ramp that's higher than the lip (a real climb), or always land lower?</p>
+</div>
+</section>
+
+</body>
+</html>

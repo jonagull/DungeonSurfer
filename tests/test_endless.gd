@@ -34,6 +34,7 @@ func _ready() -> void:
 		_check_descent(level, s)
 		_check_roof_clear(level, s)
 		_check_floating_chests(level, s)
+		_check_slalom(level, s)
 		await _check_checkpoints_catch(player, course, s)
 	await _check_drop_respawns(player, course)
 	await _check_no_snags(player, course)
@@ -298,7 +299,9 @@ func _check_no_snags(player: SurfPlayer, course: SurfCourse) -> void:
 	var on_fell := func() -> void: fell[0] = true
 	player.fell.connect(on_fell)
 	for piece in level.get_children():
-		if not piece.has_meta("shape") or rides >= 40:
+		# Slalom pillars stand on the face on purpose: hitting one is the
+		# player's mistake, not a seam in the ramp.
+		if not piece.has_meta("shape") or piece.has_meta("slalom") or rides >= 40:
 			continue
 		for n in piece.get_children():
 			# Goblins die to the auto weapons mid-ride, so a child can be gone.
@@ -406,3 +409,49 @@ func _check_floating_chests(level: SurfEndless, s: int) -> void:
 	print("seed %d: %d floating chests" % [s, found])
 	if found == 0:
 		_failures.append("seed %d: no floating chests in a long track" % s)
+
+
+## Slalom pillars: some get built, each leaves at least 12 m of open face on
+## one side (measured on the ramp it stands on), and none blocks a respawn.
+func _check_slalom(level: SurfEndless, s: int) -> void:
+	var pillars := 0
+	for piece in level.get_children():
+		if not piece.has_meta("slalom"):
+			continue
+		var ramps: Array[SurfRamp] = []
+		for n in piece.get_children():
+			if n is SurfRamp:
+				ramps.append(n)
+		for n in piece.get_children():
+			if not n.is_in_group("slalom_pillar"):
+				continue
+			pillars += 1
+			var r: float = n.get_meta("radius")
+			var p: Vector3 = n.position
+			# Best open run of face beside this pillar, over the walls here.
+			var best := 0.0
+			for ramp in ramps:
+				# Every slice the pillar spans, not just its centre: on a face
+				# that drifts sideways the footprint smears up or down it.
+				var hits: Array[float] = []
+				for k in 9:
+					var along: float = p.z - ramp.position.z + lerpf(-r, r, k / 8.0)
+					for i in 57:
+						var up := ramp.width * i / 56.0
+						var q: Vector3 = ramp.surface_point(along, up)
+						if Vector2(q.x - p.x, q.z - p.z).length() < r + 1.0:   # + the rider
+							hits.append(up)
+				if hits.is_empty():
+					continue
+				best = maxf(best, maxf(hits.min(), ramp.width - hits.max()))
+			if best < 12.0:
+				_failures.append("seed %d: pillar in %s leaves only %.1f m of face open" % [s, piece.name, best])
+		for c in level.checkpoints:
+			for n in piece.get_children():
+				if n.is_in_group("slalom_pillar"):
+					var g: Vector3 = (n as Node3D).global_position
+					if Vector2(c.x - g.x, c.z - g.z).length() < float(n.get_meta("radius")) + 2.0:
+						_failures.append("seed %d: pillar in %s stands on a respawn" % [s, piece.name])
+	print("seed %d: %d slalom pillars, all with an open side" % [s, pillars])
+	if pillars == 0:
+		_failures.append("seed %d: no slalom pillars in 14 km" % s)

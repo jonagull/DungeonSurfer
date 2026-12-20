@@ -61,6 +61,16 @@ var _loot_rng := RandomNumberGenerator.new()
 var _chests := 0
 ## Camp props and camp goblins roll here too, for the same reason.
 var _camp_rng := RandomNumberGenerator.new()
+## Boulders on pads, same reason again.
+var _rock_rng := RandomNumberGenerator.new()
+## Pillar slaloms, same reason again.
+var _slalom_rng := RandomNumberGenerator.new()
+## The basement passage from the courtyard to the first drop: stairs down this
+## far, then a landing, ending at z = 0 over the first ramp.
+const STAIRS_RISE := 9.0
+const STAIRS_RUN := 18.0
+const LANDING := 12.0
+const BASEMENT_WIDTH := 9.0
 var _seed := 0
 var _board_text := ""
 var _pieces: Array[Node3D] = []
@@ -121,6 +131,8 @@ func restart() -> void:
 	_rng.seed = _seed
 	_loot_rng.seed = _seed * 7919 + 13
 	_camp_rng.seed = _seed * 104729 + 7
+	_rock_rng.seed = _seed * 15485863 + 3
+	_slalom_rng.seed = _seed * 32452843 + 11
 	_chests = 0
 	_count = 0
 	_end_z = 0.0
@@ -200,7 +212,8 @@ func _local_z(i: int, p: Vector3) -> float:
 
 ## Under the dungeon roof: no rain falls here.
 func sheltered(p: Vector3) -> bool:
-	return track_z(p) > _roof_z
+	var tz := track_z(p)
+	return tz > _roof_z or (tz > -(STAIRS_RUN + LANDING) + 1.0 and tz < 0.5)
 
 
 func speed_cap(level: int) -> float:
@@ -316,18 +329,25 @@ func _start_pad() -> void:
 	var start_x := -9.0 - ramp_width * cos(a)
 	var start_y := ramp_width * sin(a)
 	_start_y = start_y
+	# You start in the courtyard, up top. The gate opens onto stairs down into
+	# a vaulted basement passage, and the passage opens onto the first drop
+	# (z = 0, over the first ramp's top edge, where the start pad used to end).
+	var bx := start_x + 5.0
+	var back := -(STAIRS_RUN + LANDING)
+	var yard := start_y + STAIRS_RISE
 	var pad: SurfPlatform = PLATFORM.instantiate()
 	pad.name = "StartPad"
-	# Same front edge as always (z = 0, over the first ramp's top), but a
-	# longer courtyard behind it, walled in, with the gate at the front.
 	pad.size = Vector3(20.0, 3.0, 48.0)
-	pad.position = Vector3(start_x - 4.0, start_y, -24.0)
+	pad.position = Vector3(bx, yard, back - 24.0)
 	pad.color = STONE_TOP.darkened(0.15)
 	pad.cobble = true
 	add_child(pad)
-	_castle(start_x - 4.0, start_y)
-	checkpoints.append(Vector3(start_x + 2.0, start_y + 2.0, -10.0))
-	checkpoint_z.append(-10.0)
+	_castle(bx, yard)
+	(get_node("Castle") as Node3D).position.z = back
+	add_child(EndlessDressing.basement(self, bx, start_y, STAIRS_RISE, STAIRS_RUN, LANDING,
+		BASEMENT_WIDTH, STONE_TOP.darkened(0.3)))
+	checkpoints.append(Vector3(bx, yard + 2.0, back - 6.0))
+	checkpoint_z.append(back - 6.0)
 	checkpoint_yaw.append(0.0)
 
 
@@ -402,12 +422,32 @@ func _wave(piece: Node3D, d: float) -> void:
 	_checkpoint(piece, ridden.surface_point(15.0, ramp_width - 4.0, 3.0))
 
 	_enemies(piece, ramps, length, d)
+	# Pillar slalom: giant columns up through the faces. Only on plain
+	# two-wall waves (no ridge or turn); cut short under skiffs.
+	var pillars: Array[Vector3] = []
+	var ceilings := []
+	for c in piece.get_children():
+		if c is Skiff:
+			var sk := c as Skiff
+			ceilings.append([sk.position.z - sk.deck.z * 0.5, sk.position.z + sk.deck.z * 0.5,
+				sk.position.y - sk.deck.y])
+	# Not on hard sideways sweeps either: the face slides under a vertical
+	# pillar there and eats into the open side.
+	if _count > 4 and walls == "both" and turn == 0.0 and absf(shift) < 30.0 \
+			and _slalom_rng.randf() < 0.35 + 0.2 * d:
+		var avoid := _blockers(piece)
+		avoid.append(piece.to_local(checkpoints[-1]))   # the respawn on this wave
+		pillars = EndlessDressing.slalom(piece, _slalom_rng, ramps, length, avoid,
+			_rock_tint(y).darkened(0.1), ramp_angle, ceilings)
+		piece.set_meta("slalom", pillars.size())
 	# A chest on the ramp face, mid-height, where you ride. The first comes
 	# early so a run shows what they are.
 	# Rare early: the first is guaranteed only by wave 6, then 1 in 14.
 	if (_count == 6 and _chests == 0) or (_count > 6 and _loot_rng.randf() < 0.07):
 		var along := _loot_rng.randf_range(0.35, 0.65) * length
-		_chest(piece, ridden.surface_point(along, ramp_width * 0.45, 2.0))
+		var spot := ridden.surface_point(along, ramp_width * 0.45, 2.0)
+		if pillars.all(func(q: Vector3) -> bool: return q.distance_to(spot) > 10.0):
+			_chest(piece, spot)
 
 	# Floating chests: hung in the air over the channel, a jump off one face
 	# toward the other. Rarer than face chests, and they pull you in further.
@@ -516,6 +556,11 @@ func _pad(piece: Node3D) -> void:
 	if _count > 6 and _loot_rng.randf() < 0.25:
 		_chest(piece, Vector3(cx + _loot_rng.randf_range(-6.0, 6.0), top, z + length * 0.5))
 	_camp(piece, Vector3(cx, top, z), Vector2(width, length), false)
+	# A boulder or two to step round. The middle lane stays open: the next
+	# ramp butts the far end, and that is the way out.
+	if _count > 3:
+		EndlessDressing.rocks(piece, _rock_rng, Vector3(cx, top, z), Vector2(width, length),
+			1 + _rock_rng.randi() % 2, 0.0, 4.0, _blockers(piece), 6.0, 3.0, _rock_tint(top))
 
 	_end_z = z + length
 	_end_y = top - 22.0
@@ -829,8 +874,20 @@ func _arena(piece: Node3D, d: float) -> void:
 		goblin.position = Vector3(cx + _rng.randf_range(-1.0, 1.0) * (width * 0.5 - 5.0), top,
 			z + _rng.randf_range(14.0, length - 4.0))
 		piece.add_child(goblin)
-	_chest(piece, Vector3(cx, top, z + length - 8.0))
 	_camp(piece, Vector3(cx, top, z), Vector2(width, length), true)
+	var spots := ["back", "cover", "ledge", "ring", "roof"]
+	var spot: String = spots[_loot_rng.randi() % spots.size()]
+	var front := Vector3(cx, top, z)
+	_chest(piece, EndlessDressing.chest_spot(spot, piece, _loot_rng, front, Vector2(width, length),
+		_rock_tint(top)))
+	piece.set_meta("chest_spot", spot)
+	if spot == "roof":
+		(piece.get_child(-1) as Chest).magnet_range = 12.0
+	# Boulders to weave through. One lane down the arena stays clear, and so
+	# does the front, where you land.
+	EndlessDressing.rocks(piece, _rock_rng, front, Vector2(width, length),
+		5 + _rock_rng.randi() % 5, _rock_rng.randf_range(-0.2, 0.2) * width, 5.0,
+		_blockers(piece), 12.0, 4.0, _rock_tint(top))
 	_end_z = z + length
 	_end_y = top - 22.0
 	_prev = "pad"
@@ -1256,22 +1313,20 @@ func _castle(px: float, top: float) -> void:
 	title.text = "DESCEND INTO THE KEEP"
 	title.font_size = 160
 	title.outline_size = 36
-	title.pixel_size = 0.012
+	title.pixel_size = 0.008
 	title.modulate = Color(1.0, 0.85, 0.5)
 	title.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	# Centred on the spawn (6 m right of the pad centre), drawn over the
-	# towers so the gate can never hide it.
-	title.no_depth_test = true
-	title.position = Vector3(px + 6.0, top + 8.5, 14.0)
+	# Hung in the gateway, just on the courtyard side so the arch never
+	# cuts it. Once you are on the stairs it is behind you.
+	title.position = Vector3(px, top + 7.0, -1.0)
 	castle.add_child(title)
 	var brief := Label3D.new()
-	brief.text = "Surf down into the dungeon.  Kill everything.  Never slow down."
+	brief.text = "Surf down into the dungeon.\nKill everything.  Never slow down."
 	brief.font_size = 72
 	brief.outline_size = 20
-	brief.pixel_size = 0.012
+	brief.pixel_size = 0.008
 	brief.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	brief.no_depth_test = true
-	brief.position = Vector3(px + 6.0, top + 6.5, 14.0)
+	brief.position = Vector3(px, top + 5.2, -1.0)
 	castle.add_child(brief)
 	# The run board, on the wall to your left as you spawn (+X: you face +Z).
 	var plaque := MeshInstance3D.new()
@@ -1369,3 +1424,20 @@ func _breach(piece: Node3D, ramps: Array[SurfRamp], length: float, gap: float, d
 	var local := wall.transform.affine_inverse() * target
 	wall.hole = Vector2(local.x, local.y)
 	piece.add_child(wall)
+
+
+## Everything a boulder must not land on: goblins, chests and camp props, in
+## piece space.
+func _blockers(piece: Node3D) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for child in piece.get_children():
+		if child is GoblinArcher or child is Chest or child is Rock:
+			out.append((child as Node3D).position)
+		elif String(child.name).begins_with("Camp"):
+			for prop in child.get_children():
+				out.append((child as Node3D).position + (prop as Node3D).position)
+	return out
+
+
+func _rock_tint(y: float) -> Color:
+	return Color(0.46, 0.44, 0.42).lerp(Color(0.2, 0.17, 0.15), depth_at(y))
