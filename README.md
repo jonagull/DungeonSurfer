@@ -366,6 +366,17 @@ gives +12 m/s with an FOV punch. **Floating chests** hang over the channel on
 about 1 wave in 7. The Esc menu's **Weather** switch turns off rain, lightning
 and thunder together.
 
+**Fire Wave** (`player/fire_wave.gd`, right mouse): a wall of flame rolls 70 m
+ahead along your view and burns everything it passes; 4 s cooldown, shown by
+the icon right of the speedometer. Zoom moved to middle mouse and Z (bound in
+code, so an open editor cannot write `project.godot` back). **Breach-wall
+runes** (`blocks/breach_rune.gd`): shoot the glowing mark with your staff,
+shotgun or Fire Wave and the wall bursts open; auto weapons ignore it.
+
+**Pixel icons** for every weapon, item and the Fire Wave live in `art/icons/`,
+drawn by `python3 tools/make_icons.py` and shown through `ui/icons.gd` on
+level-up cards, the chest roll, the item row and the weapon row.
+
 `./run.sh bench` rides Endless with every weapon maxed and prints frame cost.
 Lights past 170 m and small props past 320 m are not drawn, the track builds
 one piece per tick, and kills drop at most two coins (same gold).

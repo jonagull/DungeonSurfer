@@ -29,6 +29,8 @@ func _ready() -> void:
 	_check_kill_boost()
 	_check_callouts()
 	await _check_breach_wall()
+	await _check_rune()
+	await _check_fire_wave()
 	await _check_swarm_grows()
 	await _check_endless_turns()
 
@@ -315,4 +317,61 @@ func _check_breach_wall() -> void:
 		_failures.append("threading a breach wall's hole gave no boost")
 	if not results[1][0] or results[1][1] >= 0.0:
 		_failures.append("smashing through a breach wall cost no speed")
+	_player.arsenal().enabled = true
+
+
+## A fireball at the rune blows the wall open: used, no smash, rune gone.
+func _check_rune() -> void:
+	_course.build_map(_course.index_of("Castle Approach"))
+	_player.arsenal().enabled = false
+	_player.respawn(0)
+	var wall := BreachWall.new()
+	_course.add_child(wall)
+	wall.global_position = _player.global_position + Vector3(0, 0, 40)
+	await get_tree().physics_frame
+	var rune := wall.get_node("Rune") as Node3D
+	var ball: Fireball = load("res://player/fireball.tscn").instantiate()
+	_course.add_child(ball)
+	ball.global_position = rune.global_position + Vector3(0, 0, -20)
+	ball.look_at(rune.global_position, Vector3.UP)
+	for t in 60:
+		await get_tree().physics_frame
+		if wall._used:
+			break
+	print("  rune: shot breaks the wall: %s" % str(wall._used))
+	if not wall._used:
+		_failures.append("shooting a breach wall rune did not break it")
+	wall.queue_free()
+	_player.arsenal().enabled = true
+
+
+## Right mouse: the wave rolls ahead and burns a goblin 30 m in front, and
+## a second cast inside the cooldown does nothing.
+func _check_fire_wave() -> void:
+	_course.build_map(_course.index_of("Castle Approach"))
+	_player.arsenal().enabled = false
+	_player.respawn(0)
+	_player.reset_score()
+	await get_tree().physics_frame
+	var goblin: GoblinArcher = GOBLIN.instantiate()
+	goblin.fire_interval = 99.0
+	_course.add_child(goblin)
+	var ahead := -_player.get_aim_basis().z
+	ahead.y = 0.0
+	goblin.global_position = _player.global_position + ahead.normalized() * 30.0
+	var kills := _player.get_kills()
+	var cast: bool = _player.fire_wave().cast()
+	var again: bool = _player.fire_wave().cast()
+	for t in 120:
+		await get_tree().physics_frame
+		if _player.get_kills() > kills:
+			break
+	var killed := _player.get_kills() > kills
+	print("  fire wave: cast %s, recast blocked %s, killed %s" % [str(cast), str(not again), str(killed)])
+	if not cast or again:
+		_failures.append("fire wave cooldown wrong (cast %s, recast %s)" % [str(cast), str(again)])
+	if not killed:
+		_failures.append("fire wave did not burn a goblin 30 m ahead")
+	if is_instance_valid(goblin):
+		goblin.queue_free()
 	_player.arsenal().enabled = true

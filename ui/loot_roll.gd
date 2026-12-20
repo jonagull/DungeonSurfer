@@ -342,6 +342,7 @@ func _card(id: String) -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
+	box.add_child(Icons.rect(id, 56))
 	var tier := _label(13)
 	tier.text = Items.RARITIES[Items.ITEMS[id].rarity].label
 	tier.add_theme_color_override("font_color", c)
@@ -376,12 +377,17 @@ func _refresh_bar() -> void:
 		style.content_margin_top = 4
 		style.content_margin_bottom = 4
 		chip.add_theme_stylebox_override("panel", style)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		row.add_child(Icons.rect(id, 28))
 		var l := Label.new()
 		var n := inv.count(id)
-		l.text = Items.ITEMS[id].name + (" x%d" % n if n > 1 else "")
+		l.text = "x%d" % n if n > 1 else ""
 		l.add_theme_color_override("font_color", Items.color(id))
 		l.add_theme_font_size_override("font_size", 15)
-		chip.add_child(l)
+		row.add_child(l)
+		chip.add_child(row)
+		chip.tooltip_text = Items.ITEMS[id].name
 		_bar.add_child(chip)
 
 

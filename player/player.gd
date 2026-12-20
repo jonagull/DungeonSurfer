@@ -195,6 +195,7 @@ var _last_wish := Vector3.ZERO
 ## Air jumps spent since last touching a floor or ramp (Double Jump item).
 var _air_jumps := 0
 var _arsenal: Arsenal
+var _fire_wave: FireWave
 var _shake := 0.0
 ## True while Chain Lightning is killing, so its kills do not chain again.
 var _chaining := false
@@ -222,6 +223,9 @@ func _ready() -> void:
 	_arsenal = Arsenal.new()
 	_arsenal.name = "Arsenal"
 	add_child(_arsenal)
+	_fire_wave = FireWave.new()
+	_fire_wave.name = "FireWave"
+	add_child(_fire_wave)
 	_spring.add_excluded_object(get_rid())
 	_camera.fov = base_fov
 	_camera.far = 6000.0
@@ -911,6 +915,8 @@ func reset_score() -> void:
 		_inventory.reset()
 	if _arsenal != null:
 		_arsenal.reset()
+	if _fire_wave != null:
+		_fire_wave.reset()
 	_air_jumps = 0
 
 
@@ -935,6 +941,15 @@ func get_hit_fx() -> float:
 ## A punch of FOV and shake for boosts (breach walls).
 func boost_fx(amount := 1.0) -> void:
 	_dash_fx = maxf(_dash_fx, amount)
+
+
+func fire_wave() -> FireWave:
+	return _fire_wave
+
+
+## Where the camera looks (the crosshair), in world space.
+func get_aim_basis() -> Basis:
+	return _camera.global_basis
 
 
 func get_dash_fx() -> float:

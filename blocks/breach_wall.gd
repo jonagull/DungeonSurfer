@@ -30,6 +30,8 @@ var _used := false
 var _mm: MultiMesh
 ## Wall-local centre of each chunk, so a smash can knock out the ones it hit.
 var _chunks: PackedVector3Array = []
+var _ring: MeshInstance3D
+var _rune: Node3D
 
 
 func _ready() -> void:
@@ -73,16 +75,42 @@ func _smash(at: Vector3) -> void:
 	_player.take_hit(smash_drain, 5.0)
 	_player.shake(0.7)
 	Sfx.play(self, "thunder", -4.0, 2.2)
+	_knock_out(at, 7.0, 10)
+
+
+## Shot the rune: the whole wall blows apart ahead of you. No speed cost.
+func shatter() -> void:
+	if _used:
+		return
+	_used = true
+	if _rune != null:
+		_rune.queue_free()
+		_rune = null
+	if _ring != null:
+		_ring.queue_free()
+	_knock_out(Vector3.ZERO, INF, 18)
+	Sfx.play(self, "thunder", -2.0, 1.6)
+	var player := get_tree().get_first_node_in_group("player") as SurfPlayer
+	if player != null:
+		player.shake(0.35)
+		if player.arsenal() != null:
+			player.arsenal().add_xp(8)
+	var announcer := get_tree().get_first_node_in_group("announcer")
+	if announcer != null:
+		announcer.announce("WALL BROKEN", Color(0.8, 0.6, 1.0))
+
+
+func _knock_out(at: Vector3, radius: float, max_fly: int) -> void:
 	var host := get_tree().current_scene if get_tree().current_scene != null else get_tree().root
 	var mat := Cobble.material(tint)
 	var flying := 0
 	for i in _chunks.size():
 		var c := _chunks[i]
-		if Vector2(c.x, c.y).distance_to(Vector2(at.x, at.y)) > 7.0:
+		if Vector2(c.x, c.y).distance_to(Vector2(at.x, at.y)) > radius:
 			continue
 		_mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), c))
 		# A handful of the knocked-out stones fly on with you and fall away.
-		if flying < 10:
+		if flying < max_fly:
 			flying += 1
 			var rock := MeshInstance3D.new()
 			var box := BoxMesh.new()
@@ -145,5 +173,20 @@ func _build() -> void:
 	glow.albedo_color = Color(1.0, 0.7, 0.3)
 	ring.material_override = glow
 	ring.position = Vector3(hole.x, hole.y, -1.4)
+	_ring = ring
 	ring.rotation.x = PI * 0.5
 	add_child(ring)
+	_build_rune()
+
+
+## A glowing rune on the near face, away from the hole. Shoot it (staff,
+## shotgun or fire wave -- auto weapons ignore it) and the wall bursts open.
+func _build_rune() -> void:
+	var at := Vector2(-signf(hole.x + 0.01) * width * 0.22, (bottom + height) * 0.55)
+	if at.distance_to(hole) < hole_radius + 4.0:
+		at.y = minf(hole.y + hole_radius + 5.0, height - 3.0)
+	_rune = Node3D.new()
+	_rune.name = "Rune"
+	_rune.set_script(preload("res://blocks/breach_rune.gd"))
+	_rune.position = Vector3(at.x, at.y, -1.6)
+	add_child(_rune)

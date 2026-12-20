@@ -13,6 +13,7 @@ var _offers: Array[Dictionary] = []
 var _bar: ProgressBar
 var _level_label: Label
 var _weapons_label: Label
+var _weapon_icons: HBoxContainer
 var _overlay: Control
 var _cards: HBoxContainer
 var _streak_label: Label
@@ -152,9 +153,20 @@ func _refresh() -> void:
 		var cap: float = course.speed_cap(a.level)
 		if cap < INF:
 			parts.append("top speed %d u/s" % roundi(cap * 39.37))
-	for id: String in a.levels:
-		parts.append("%s %d" % [Arsenal.WEAPONS[id].name, a.levels[id]])
 	_weapons_label.text = "   ".join(parts)
+	for c in _weapon_icons.get_children():
+		c.queue_free()
+	for id: String in a.levels:
+		var slot := HBoxContainer.new()
+		slot.add_theme_constant_override("separation", 2)
+		slot.add_child(Icons.rect(id, 32))
+		var lv := Label.new()
+		lv.text = str(a.levels[id])
+		lv.add_theme_font_size_override("font_size", 15)
+		lv.add_theme_constant_override("outline_size", 5)
+		lv.add_theme_color_override("font_outline_color", Color.BLACK)
+		slot.add_child(lv)
+		_weapon_icons.add_child(slot)
 
 
 func _build() -> void:
@@ -183,6 +195,10 @@ func _build() -> void:
 	_weapons_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_weapons_label.modulate = Color(1, 1, 1, 0.75)
 	top.add_child(_weapons_label)
+	_weapon_icons = HBoxContainer.new()
+	_weapon_icons.alignment = BoxContainer.ALIGNMENT_CENTER
+	_weapon_icons.add_theme_constant_override("separation", 10)
+	top.add_child(_weapon_icons)
 
 	_streak_label = Label.new()
 	_streak_label.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
@@ -250,8 +266,18 @@ func _card(i: int, offer: Dictionary) -> Control:
 	v.offset_top = 12
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
-	for line in [["[%d]  %s" % [i + 1, offer.tier], 13, offer.color],
-			[offer.name, 22, Color.WHITE], [offer.desc, 15, Color(0.85, 0.85, 0.9)]]:
+	var head := HBoxContainer.new()
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_theme_constant_override("separation", 10)
+	head.add_child(Icons.rect(offer.id, 48))
+	var key := Label.new()
+	key.text = "[%d]\n%s" % [i + 1, offer.tier]
+	key.add_theme_font_size_override("font_size", 13)
+	key.add_theme_color_override("font_color", offer.color)
+	key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(key)
+	v.add_child(head)
+	for line in [[offer.name, 22, Color.WHITE], [offer.desc, 15, Color(0.85, 0.85, 0.9)]]:
 		var l := Label.new()
 		l.text = line[0]
 		l.add_theme_font_size_override("font_size", line[1])

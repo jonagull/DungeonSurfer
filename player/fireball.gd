@@ -76,6 +76,13 @@ func _physics_process(delta: float) -> void:
 ## Kill the first enemy within reach. Distance rather than overlap, so a fast
 ## projectile cannot skip past a goblin between two physics ticks.
 func _check_enemies() -> bool:
+	# Breach-wall runes: a little more generous than a goblin.
+	for node in get_tree().get_nodes_in_group("rune_targets"):
+		var rune := node as Node3D
+		if is_instance_valid(rune) and global_position.distance_to(rune.global_position) < enemy_radius + 2.4:
+			rune.die()
+			queue_free()
+			return true
 	var r2 := enemy_radius * enemy_radius
 	for node in get_tree().get_nodes_in_group("enemies"):
 		var enemy := node as Node3D

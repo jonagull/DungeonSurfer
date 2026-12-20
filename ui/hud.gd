@@ -34,6 +34,8 @@ var _hp_bg: ColorRect
 var _hp_bar: ColorRect
 var _hp_label: Label
 const HP_WIDTH := 300.0
+var _spell_shade: ColorRect
+var _spell_key: Label
 
 
 func _ready() -> void:
@@ -134,11 +136,29 @@ func _ready() -> void:
 	_popup_label.modulate.a = 0.0
 	hide_score()
 
+	# Fire Wave, right of the speedometer: icon greys out while it recharges.
+	var spell := Icons.rect("wave", 52)
+	spell.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	spell.position = Vector2(206, -86)
+	spell.size = Vector2(52, 52)
+	add_child.call_deferred(spell)
+	_spell_shade = ColorRect.new()
+	_spell_shade.color = Color(0, 0, 0, 0.65)
+	_spell_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_spell_shade.size = Vector2(52, 0)
+	spell.add_child(_spell_shade)
+	_spell_key = _label(14, Color(1, 1, 1, 0.7))
+	_spell_key.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_spell_key.position = Vector2(196, -30)
+	_spell_key.size = Vector2(72, 20)
+	_spell_key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_spell_key.text = "RMB"
+
 	# Health, bottom left.
 	_hp_bg = ColorRect.new()
 	_hp_bg.color = Color(0, 0, 0, 0.45)
 	_hp_bg.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_hp_bg.position = Vector2(24, -46)
+	_hp_bg.position = Vector2(24, -92)
 	_hp_bg.size = Vector2(HP_WIDTH, 16)
 	_hp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child.call_deferred(_hp_bg)
@@ -148,7 +168,7 @@ func _ready() -> void:
 	_hp_bg.add_child(_hp_bar)
 	_hp_label = _label(18, Color(1, 1, 1, 0.8))
 	_hp_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_hp_label.position = Vector2(24, -72)
+	_hp_label.position = Vector2(24, -118)
 	_hp_label.size = Vector2(HP_WIDTH, 24)
 
 	_best_label = _label(18, Color(1, 1, 1, 0.45))
@@ -177,6 +197,10 @@ func _process(_delta: float) -> void:
 		return
 	if course != null:
 		_map_label.text = "%s  --  %s" % [course.map_name(), course.map_blurb()]
+	if player.fire_wave() != null:
+		var c := player.fire_wave().charge()
+		_spell_shade.size.y = 52.0 * c
+		_spell_key.text = "RMB" if c <= 0.0 else "%.1f" % (c * player.fire_wave().cooldown)
 	var hp := player.health / player.max_health
 	_hp_bar.size.x = HP_WIDTH * hp
 	# Pulses when low, so you notice without looking.
