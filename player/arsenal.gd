@@ -159,11 +159,21 @@ func _orbit_count(l: int) -> int:
 
 ## Quick Cast speeds every weapon; Big Bolts widens every area.
 func _cooldown(base: float) -> float:
-	return base * pow(0.9, _player.item("quick_cast"))
+	return base * _player.fire_rate_scale()
 
 
 func _area() -> float:
-	return 1.0 + 0.35 * _player.item("big_bolts")
+	return (1.0 + 0.35 * _player.item("big_bolts")) * (1.0 + 0.5 * _player.item("glass_cannon"))
+
+
+## A fire nova at `at`: everything within `radius` burns. Rune Breaker.
+func nova_at(at: Vector3, radius: float) -> void:
+	for node in get_tree().get_nodes_in_group("enemies"):
+		var e := node as Node3D
+		if e != null and is_instance_valid(e) and e.get("_dying") != true \
+				and e.global_position.distance_to(at) < radius:
+			_kill(e)
+	_ring(at, radius)
 
 
 func _physics_process(delta: float) -> void:
@@ -178,6 +188,15 @@ func _physics_process(delta: float) -> void:
 	_tick_storm()
 	_tick_trail(delta)
 	_tick_cone()
+
+
+## The trail's drop timer, which Ember Boots also use without the weapon.
+func _ready_trail(l: int) -> bool:
+	_timers["trail"] = float(_timers.get("trail", 0.0)) - (0.0 if levels.has("trail") else get_physics_process_delta_time())
+	if float(_timers["trail"]) > 0.0:
+		return false
+	_timers["trail"] = _cooldown(0.2)
+	return l > 0
 
 
 func _ready_to_fire(id: String, cooldown: float) -> bool:
@@ -334,7 +353,12 @@ func _tick_storm() -> void:
 func _tick_trail(delta: float) -> void:
 	var l := weapon_level("trail")
 	var radius := (2.8 + 0.5 * l) * _area()
-	if l > 0 and _ready_to_fire("trail", 0.2):
+	# Ember Boots: sliding drops fire as if you had the trail, at least level 1.
+	var boots := _player.item("ember_boots")
+	if boots > 0 and _player.is_sliding():
+		l = maxi(l, boots)
+		radius = (2.8 + 0.5 * l) * _area()
+	if l > 0 and _ready_trail(l):
 		var patch := MeshInstance3D.new()
 		var disc := CylinderMesh.new()
 		disc.top_radius = radius

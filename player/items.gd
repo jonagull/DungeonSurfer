@@ -36,6 +36,22 @@ const ITEMS := {
 		"desc": "Bolts pass through 2 more goblins"},
 	"chain_lightning": {"name": "Chain Lightning", "rarity": "legendary",
 		"desc": "Every kill zaps 2 nearby goblins"},
+	"phoenix_feather": {"name": "Phoenix Feather", "rarity": "legendary",
+		"desc": "Once per run, survive a killing blow with 30 HP"},
+	"ember_boots": {"name": "Ember Boots", "rarity": "rare",
+		"desc": "Sliding leaves a trail of fire"},
+	"second_wind": {"name": "Second Wind", "rarity": "common",
+		"desc": "Threading a hole or breaking a wall heals 15"},
+	"vampiric": {"name": "Vampiric Bolts", "rarity": "rare",
+		"desc": "Every kill heals 1"},
+	"momentum": {"name": "Momentum", "rarity": "rare",
+		"desc": "Weapons fire 20% faster above 40 m/s"},
+	"rune_breaker": {"name": "Rune Breaker", "rarity": "common",
+		"desc": "Breaking a wall sets off a fire nova"},
+	"glass_cannon": {"name": "Glass Cannon", "rarity": "epic",
+		"desc": "+50% weapon area, 30 less max HP"},
+	"lucky_coin": {"name": "Lucky Coin", "rarity": "common",
+		"desc": "Chests roll rarer items"},
 }
 
 

@@ -24,6 +24,7 @@ func _ready() -> void:
 	await _check_pierce_and_chain()
 	await _check_endless_has_chests()
 	_check_run_reset()
+	_check_batch3_items()
 
 	print("")
 	if _failures.is_empty():
@@ -191,3 +192,42 @@ func _check_run_reset() -> void:
 	_player.inventory().add("magnet")
 	_main._start_run()
 	_check("a new run clears the inventory", _player.inventory().order.is_empty())
+
+
+## The batch 3 items: each one actually changes what it says.
+func _check_batch3_items() -> void:
+	var inv := _player.inventory()
+	_player.reset_score()
+	var area0: float = _player.arsenal()._area()
+	inv.add("glass_cannon")
+	_check("Glass Cannon cuts max HP to 70", _player.max_hp() == 70.0)
+	_check("Glass Cannon widens weapon area", _player.arsenal()._area() > area0 * 1.4)
+
+	_player.reset_score()
+	_player.health = 50.0
+	inv.add("vampiric")
+	_player.add_kill()
+	_check("Vampiric Bolts heal on a kill", _player.health > 50.0)
+
+	_player.reset_score()
+	inv.add("phoenix_feather")
+	var died := [false]
+	var on_died := func() -> void: died[0] = true
+	_player.died.connect(on_died)
+	_player.take_hit(0.0, 999.0)
+	_check("Phoenix Feather saves you once at 30 HP", not died[0] and _player.health == 30.0)
+	_player._since_hit = 99.0
+	_player.take_hit(0.0, 999.0)
+	_check("Phoenix Feather only works once", died[0])
+	_player.died.disconnect(on_died)
+
+	_player.reset_score()
+	_player.velocity = Vector3(0, 0, 50)
+	var slow_k: float = _player.fire_rate_scale()
+	inv.add("momentum")
+	_check("Momentum speeds fire above 40 m/s", _player.fire_rate_scale() < slow_k * 0.85)
+	_player.velocity = Vector3.ZERO
+	_check("Momentum does nothing when slow", is_equal_approx(_player.fire_rate_scale(), 1.0))
+	_player.reset_score()
+	for id in ["ember_boots", "second_wind", "rune_breaker", "lucky_coin"]:
+		_check("%s has an icon" % id, Icons.texture(id) != null)

@@ -201,12 +201,12 @@ func _process(_delta: float) -> void:
 		var c := player.fire_wave().charge()
 		_spell_shade.size.y = 52.0 * c
 		_spell_key.text = "RMB" if c <= 0.0 else "%.1f" % (c * player.fire_wave().cooldown)
-	var hp := player.health / player.max_health
+	var hp := player.health / player.max_hp()
 	_hp_bar.size.x = HP_WIDTH * hp
 	# Pulses when low, so you notice without looking.
 	_hp_bar.color = Color(0.85, 0.2, 0.18).lerp(Color(1.0, 0.55, 0.5),
 		(0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012)) if hp < 0.3 else 0.0)
-	_hp_label.text = "HP  %d / %d" % [ceili(player.health), int(player.max_health)]
+	_hp_label.text = "HP  %d / %d" % [ceili(player.health), int(player.max_hp())]
 	var speed := player.get_horizontal_speed()
 	_speed_lines.set_speed(speed, not player.is_on_floor())
 	_hit_flash.color.a = player.get_hit_fx() * 0.28

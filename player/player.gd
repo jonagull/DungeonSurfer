@@ -18,6 +18,8 @@ signal died
 @export var hit_grace := 0.2
 var health := 100.0
 var _since_hit := 99.0
+## Phoenix Feathers spent this run.
+var _phoenix_used := 0
 
 ## Quake/Source-style movement controller tuned for surfing.
 ##
@@ -339,8 +341,9 @@ func _physics_process(delta: float) -> void:
 	_dash_fx = maxf(_dash_fx - delta * 2.5, 0.0)
 	_hit_fx = maxf(_hit_fx - delta * 1.6, 0.0)
 	_since_hit += delta
-	if _since_hit > regen_delay and health < max_health:
-		health = minf(health + regen_per_second * delta, max_health)
+	health = minf(health, max_hp())
+	if _since_hit > regen_delay and health < max_hp():
+		health = minf(health + regen_per_second * delta, max_hp())
 	if is_on_floor() or is_on_wall():
 		_air_time = 0.0
 		_dash_ready = true
@@ -623,12 +626,25 @@ func _set_third_person(on: bool) -> void:
 
 
 func heal_full() -> void:
-	health = max_health
+	health = max_hp()
 	_since_hit = 99.0
 
 
 func heal(amount: float) -> void:
-	health = minf(health + amount, max_health)
+	health = minf(health + amount, max_hp())
+
+
+## Max health after items: Glass Cannon takes 30 a stack, never below 20.
+func max_hp() -> float:
+	return maxf(max_health - 30.0 * item("glass_cannon"), 20.0)
+
+
+## Weapon fire-rate multiplier from items (Quick Cast, Momentum at speed).
+func fire_rate_scale() -> float:
+	var k := pow(0.9, item("quick_cast"))
+	if get_horizontal_speed() > 40.0:
+		k *= pow(0.8, item("momentum"))
+	return k
 
 
 func respawn(index: int) -> void:
@@ -674,7 +690,7 @@ func set_weapon(w: String) -> void:
 
 func _weapon_cooldown() -> float:
 	var base := shotgun_cooldown if weapon == "shotgun" else fireball_cooldown
-	return base * pow(0.9, item("quick_cast"))
+	return base * fire_rate_scale()
 
 
 ## Big Bolts and Piercing Bolts, on any bolt before it is added to the world.
@@ -767,7 +783,16 @@ func take_hit(fraction: float, damage := 0.0) -> void:
 	if damage > 0.0 and _since_hit >= hit_grace and health > 0.0:
 		_since_hit = 0.0
 		health -= damage * pow(0.75, item("thick_robe"))
-		if health <= 0.0:
+		if health <= 0.0 and _phoenix_used < item("phoenix_feather"):
+			_phoenix_used += 1
+			health = 30.0
+			_hit_fx = 0.0
+			shake(0.8)
+			boost_fx(1.5)
+			var announcer := get_tree().get_first_node_in_group("announcer")
+			if announcer != null:
+				announcer.announce("PHOENIX!", Color(1.0, 0.6, 0.2))
+		elif health <= 0.0:
 			health = 0.0
 			died.emit()
 	velocity.x *= 1.0 - fraction
@@ -829,6 +854,8 @@ func add_kill() -> void:
 		velocity += flat.normalized() * kill_boost
 	shake(0.12)
 	flow().on_kill()
+	if item("vampiric") > 0:
+		heal(1.0 * item("vampiric"))
 	if item("chain_lightning") > 0 and not _chaining:
 		_chain_from(get_meta("last_kill_at", global_position))
 
@@ -905,6 +932,7 @@ func get_kills() -> int:
 ## Cleared at the start of a run, not on a checkpoint respawn -- dying to a
 ## goblin should cost you progress, not your whole purse.
 func reset_score() -> void:
+	_phoenix_used = 0
 	heal_full()
 	_coins = 0
 	_kills = 0

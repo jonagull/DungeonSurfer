@@ -237,6 +237,66 @@ def make():
         i.disc(x, y, 1.2, BLUE_L)
     i.save("chain_lightning")
 
+    # --- batch 3 items ---
+    i = Icon()  # Phoenix Feather
+    i.poly([(3, 14), (6, 9), (8, 4), (12, 1), (12, 5), (10, 9), (6, 13)], FIRE)
+    i.poly([(5, 12), (8, 7), (11, 3), (10, 7), (7, 11)], FIRE_L)
+    i.line(2, 15, 9, 6, BROWN_L)
+    i.save("phoenix_feather")
+
+    i = Icon()  # Ember Boots: boot over flames
+    flame(i, 4, 14, 5, 2)
+    flame(i, 12, 14, 6, 2)
+    i.poly([(5, 2), (9, 2), (9, 8), (13, 9), (13, 11), (5, 11)], BROWN)
+    i.rect(5, 2, 9, 3, FIRE)
+    i.save("ember_boots")
+
+    i = Icon()  # Second Wind: a heart with a speed swoosh
+    i.disc(5.5, 6, 2.7, RED)
+    i.disc(10.5, 6, 2.7, RED)
+    i.poly([(3, 7), (13, 7), (8, 13)], RED)
+    i.dot(5, 5, WHITE)
+    i.line(1, 12, 6, 12, BLUE_L)
+    i.line(2, 14, 7, 14, BLUE_L)
+    i.save("second_wind")
+
+    i = Icon()  # Vampiric Bolts: blood drop on an orb
+    i.disc(6, 9, 4, PURP)
+    i.dot(5, 8, PURP_L)
+    i.poly([(11, 2), (14, 7), (13, 9), (9, 9), (8, 7)], RED)
+    i.dot(10, 6, WHITE)
+    i.save("vampiric")
+
+    i = Icon()  # Momentum: three speed chevrons
+    for x0, c in ((2, BLUE), (6, BLUE_L), (10, WHITE)):
+        i.poly([(x0, 3), (x0 + 2, 3), (x0 + 5, 7.5), (x0 + 2, 12), (x0, 12), (x0 + 3, 7.5)], c)
+    i.save("momentum")
+
+    i = Icon()  # Rune Breaker: a cracked rune disc
+    i.disc(7.5, 7.5, 5.5, PURP)
+    i.ring(7.5, 7.5, 5.5, PURP_L, 0.8)
+    i.line(4, 4, 11, 11, WHITE)
+    i.line(11, 4, 4, 11, WHITE)
+    i.line(9, 2, 6, 8, OUTLINE[:3])
+    i.line(6, 8, 9, 13, OUTLINE[:3])
+    i.save("rune_breaker")
+
+    i = Icon()  # Glass Cannon: a cracked glass orb
+    i.disc(7.5, 8, 5.5, BLUE_L)
+    i.disc(6, 6.5, 1.6, WHITE)
+    i.line(9, 3, 8, 7, BLUE_D)
+    i.line(8, 7, 11, 9, BLUE_D)
+    i.line(8, 7, 7, 11, BLUE_D)
+    i.save("glass_cannon")
+
+    i = Icon()  # Lucky Coin: a gold coin with a clover mark
+    i.disc(7.5, 7.5, 6, GOLD)
+    i.ring(7.5, 7.5, 4.6, (200, 140, 30), 0.8)
+    for dx, dy in ((0, -1.6), (1.6, 0), (0, 1.6), (-1.6, 0)):
+        i.disc(7.5 + dx, 7.5 + dy, 1.1, GREEN)
+    i.dot(5, 4, WHITE)
+    i.save("lucky_coin")
+
     i = Icon()  # Dash/slide, for later use
     i.save("blank")
 

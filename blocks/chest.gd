@@ -47,7 +47,9 @@ func open() -> void:
 	if _opened:
 		return
 	_opened = true
-	get_tree().call_group("loot_roll", "open_chest", luck)
+	var player := get_tree().get_first_node_in_group("player")
+	var lucky: int = player.item("lucky_coin") if player != null and player.has_method("item") else 0
+	get_tree().call_group("loot_roll", "open_chest", clampf(luck + 0.2 * lucky, 0.0, 1.0))
 	# Lid flips, then the chest shrinks away.
 	var tween := create_tween()
 	tween.tween_property(_lid, "rotation:x", deg_to_rad(-110.0), 0.15)

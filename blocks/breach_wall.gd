@@ -63,6 +63,7 @@ func _threaded() -> void:
 		_player.velocity += flat.normalized() * boost
 	_player.shake(0.4)
 	_player.boost_fx(1.6)
+	_player.heal(15.0 * _player.item("second_wind"))
 	if _player.arsenal() != null:
 		_player.arsenal().add_xp(5)
 	var announcer := get_tree().get_first_node_in_group("announcer")
@@ -93,8 +94,12 @@ func shatter() -> void:
 	var player := get_tree().get_first_node_in_group("player") as SurfPlayer
 	if player != null:
 		player.shake(0.35)
+		player.heal(15.0 * player.item("second_wind"))
 		if player.arsenal() != null:
 			player.arsenal().add_xp(8)
+			if player.item("rune_breaker") > 0:
+				player.arsenal().nova_at(global_position + Vector3.UP * 4.0,
+					18.0 + 6.0 * player.item("rune_breaker"))
 	var announcer := get_tree().get_first_node_in_group("announcer")
 	if announcer != null:
 		announcer.announce("WALL BROKEN", Color(0.8, 0.6, 1.0))
