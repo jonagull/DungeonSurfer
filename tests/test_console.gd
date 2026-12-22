@@ -57,6 +57,19 @@ func _ready() -> void:
 	con.submit("noclip")
 	_check("noclip toggles off", not player.noclip)
 
+	# Rebinding from Settings: the next key becomes the toggle.
+	var menu: Node = main.get_node("Menu")
+	menu.console_key_button.emit_signal("pressed")
+	var f9 := InputEventKey.new()
+	f9.pressed = true
+	f9.keycode = KEY_F9
+	f9.physical_keycode = KEY_F9
+	con._input(f9)
+	_check("rebind sets key", con.toggle_key == KEY_F9 and menu.console_key_button.text == "Console key: F9")
+	con._input(f9)
+	_check("new key opens console", con.visible)
+	con.toggle()
+
 	print("")
 	if _failures.is_empty():
 		print("PASS")

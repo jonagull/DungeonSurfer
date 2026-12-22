@@ -31,12 +31,20 @@ const COMMANDS := {
 	"noclip": ["noclip", "toggle flying through walls (Space up, Shift fast)"],
 	"quit": ["quit", "quit the game"],
 }
+## Toggle key as a physical keycode, set from Settings. 0 = default (§ or `).
+var toggle_key := 0
+## Set while Settings waits for a key; called with the new key's name.
+var _rebind_done: Callable
+var settings_path := "" if DisplayServer.get_name() == "headless" else "user://settings.cfg"
 ## CS m_yaw: degrees per mouse count at sensitivity 1.
 const M_YAW := 0.022
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	var cfg := ConfigFile.new()
+	if settings_path != "" and cfg.load(settings_path) == OK:
+		toggle_key = int(cfg.get_value("controls", "console", 0))
 	layer = 20
 	visible = false
 	var panel := PanelContainer.new()
@@ -69,7 +77,14 @@ func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed:
 		return
-	if key.physical_keycode in [KEY_QUOTELEFT, KEY_SECTION] or key.unicode in [167, 96, 126]:
+	if _rebind_done.is_valid():
+		if key.keycode != KEY_ESCAPE:
+			set_toggle_key(key.physical_keycode)
+		var done := _rebind_done
+		_rebind_done = Callable()
+		done.call(key_name())
+		get_viewport().set_input_as_handled()
+	elif is_toggle(key):
 		if not key.echo:
 			toggle()
 		get_viewport().set_input_as_handled()
@@ -84,6 +99,32 @@ func _input(event: InputEvent) -> void:
 	elif visible and key.keycode == KEY_ESCAPE:
 		toggle()
 		get_viewport().set_input_as_handled()
+
+
+func is_toggle(key: InputEventKey) -> bool:
+	if toggle_key != 0:
+		return key.physical_keycode == toggle_key
+	return key.physical_keycode in [KEY_QUOTELEFT, KEY_SECTION] or key.unicode in [167, 96, 126]
+
+
+func key_name() -> String:
+	return "§ / `" if toggle_key == 0 else OS.get_keycode_string(toggle_key)
+
+
+## The next key pressed becomes the toggle (Esc keeps the old one), then
+## `done` gets the key's name.
+func start_rebind(done: Callable) -> void:
+	_rebind_done = done
+
+
+func set_toggle_key(code: int) -> void:
+	toggle_key = code
+	if settings_path == "":
+		return
+	var cfg := ConfigFile.new()
+	cfg.load(settings_path)
+	cfg.set_value("controls", "console", code)
+	cfg.save(settings_path)
 
 
 func toggle() -> void:

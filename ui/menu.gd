@@ -16,6 +16,7 @@ var _settings: VBoxContainer
 ## Movement tuning, always shown beside the menu: property name -> HSlider.
 var _tuning: Dictionary = {}
 var rain_toggle: CheckButton
+var console_key_button: Button
 ## "staff" / "shotgun" -> its button in the weapon row.
 var weapon_buttons := {}
 
@@ -148,6 +149,16 @@ func _build() -> void:
 	vol.value_changed.connect(func(v: float) -> void:
 		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.0001))))
 	_settings.add_child(vol)
+
+	var console: DevConsole = main.get_node_or_null("Console") if main != null else null
+	if console != null:
+		console_key_button = Button.new()
+		console_key_button.text = "Console key: " + console.key_name()
+		console_key_button.pressed.connect(func() -> void:
+			console_key_button.text = "Press a key...  (Esc cancels)"
+			console.start_rebind(func(key: String) -> void:
+				console_key_button.text = "Console key: " + key))
+		_settings.add_child(console_key_button)
 
 	var controls := Label.new()
 	controls.text = ("WASD move   MOUSE look   SPACE jump\n"
