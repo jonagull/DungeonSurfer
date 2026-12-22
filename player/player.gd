@@ -17,6 +17,9 @@ signal died
 ## A volley of arrows landing in one tick counts once.
 @export var hit_grace := 0.2
 var health := 100.0
+## Console cheats. god: no damage, no hazards. noclip: fly through walls.
+var god := false
+var noclip := false
 var _since_hit := 99.0
 ## Phoenix Feathers spent this run.
 var _phoenix_used := 0
@@ -257,6 +260,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if noclip:
+		_noclip_move(delta)
+		return
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	# Wish direction is in world space, derived from where you are looking.
 	var wish_dir := (global_basis * Vector3(input.x, 0.0, input.y))
@@ -797,6 +803,8 @@ func _fire_pellets(host: Node, muzzle: Vector3, dir: Vector3) -> void:
 ## it never yanks control away the way a stun or a knockback would.
 ## `fraction` of your speed is lost; `damage` comes off your health.
 func take_hit(fraction: float, damage := 0.0) -> void:
+	if god:
+		return
 	fraction *= pow(0.75, item("thick_robe"))
 	if damage > 0.0 and _since_hit >= hit_grace and health > 0.0:
 		_since_hit = 0.0
@@ -832,7 +840,21 @@ func get_distance() -> float:
 
 ## A hazard volume, or anything else that should end the attempt.
 func perish() -> void:
+	if god:
+		return
 	fell.emit()
+
+
+## Fly where you look: WASD, Space up, Shift fast. No collision, no falls.
+func _noclip_move(delta: float) -> void:
+	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var dir := _camera.global_basis * Vector3(input.x, 0.0, input.y)
+	if Input.is_action_pressed("jump"):
+		dir.y += 1.0
+	var speed := 60.0 if Input.is_action_pressed("sprint") else 20.0
+	velocity = dir.normalized() * speed
+	global_position += velocity * delta
+	_air_time = 0.0
 
 
 func collect_coin(value: int) -> void:

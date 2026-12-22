@@ -27,6 +27,8 @@ const COMMANDS := {
 	"reload": ["reload", "reload the current map (new seed on Endless)"],
 	"restart": ["restart", "restart the run, same seed"],
 	"seed": ["seed [n|new]", "show seed, or load Endless with seed n / a new seed"],
+	"god": ["god", "toggle no damage"],
+	"noclip": ["noclip", "toggle flying through walls (Space up, Shift fast)"],
 	"quit": ["quit", "quit the game"],
 }
 ## CS m_yaw: degrees per mouse count at sensitivity 1.
@@ -216,6 +218,16 @@ func _cmd_seed(a: Array) -> void:
 		main._start_run()
 	var lvl := course.get_child(0) if course.get_child_count() > 0 else null
 	_print("seed %d" % lvl.get_seed() if lvl is SurfEndless else "not on Endless")
+
+
+func _cmd_god(_a: Array) -> void:
+	player.god = not player.god
+	_print("god " + ("ON" if player.god else "OFF"))
+
+
+func _cmd_noclip(_a: Array) -> void:
+	player.noclip = not player.noclip
+	_print("noclip " + ("ON" if player.noclip else "OFF"))
 
 
 func _cmd_quit(_a: Array) -> void:

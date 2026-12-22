@@ -43,6 +43,20 @@ func _ready() -> void:
 	con.submit("seed new")
 	_check("seed new rolls another", course.get_child(0).get_seed() != 1234)
 
+	con.submit("god")
+	var hp := player.health
+	player.take_hit(0.5, 50.0)
+	_check("god blocks damage", player.health == hp and player.god)
+	con.submit("god")
+	_check("god toggles off", not player.god)
+	con.submit("noclip")
+	var y := player.global_position.y
+	for i in 30:
+		await get_tree().physics_frame
+	_check("noclip: no gravity", absf(player.global_position.y - y) < 0.01)
+	con.submit("noclip")
+	_check("noclip toggles off", not player.noclip)
+
 	print("")
 	if _failures.is_empty():
 		print("PASS")
