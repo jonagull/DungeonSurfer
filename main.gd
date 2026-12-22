@@ -89,6 +89,12 @@ func _ready() -> void:
 	menu.course = _course
 	menu.main = self
 	add_child(menu)
+	var console := DevConsole.new()
+	console.name = "Console"
+	console.main = self
+	console.course = _course
+	console.player = _player
+	add_child(console)
 	_load_bests()
 	# Course built its checkpoints during its own _ready, so this is safe here.
 	_start_run()

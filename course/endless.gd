@@ -179,6 +179,12 @@ func get_seed() -> int:
 	return _seed
 
 
+## Swap to another seed. Takes effect on the next restart().
+func set_seed(n: int) -> void:
+	_seed = n
+	blurb = "Seed %d -- how far can you get?" % _seed
+
+
 func _physics_process(_delta: float) -> void:
 	var player := get_tree().get_first_node_in_group("player") as Node3D
 	if player == null:

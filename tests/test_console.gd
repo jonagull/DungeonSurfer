@@ -1,0 +1,58 @@
+extends Node
+# Console commands reach the game, and Tab completes like CS.
+
+var _failures: Array[String] = []
+
+
+func _ready() -> void:
+	var main: Node = load("res://main.tscn").instantiate()
+	add_child(main)
+	var course: SurfCourse = main.get_node("Course")
+	var player: SurfPlayer = main.get_node("Player")
+	var con: DevConsole = main.get_node("Console")
+	await get_tree().physics_frame
+
+	con.toggle()
+	_check("open pauses", get_tree().paused)
+	con.toggle()
+	_check("close unpauses", not get_tree().paused)
+
+	con.submit("sensitivity 2")
+	_check("sensitivity 2 = 0.044 deg/count", is_equal_approx(player.mouse_sensitivity, deg_to_rad(0.044)))
+	con.submit("volume 0.5")
+	_check("volume 0.5", is_equal_approx(db_to_linear(AudioServer.get_bus_volume_db(0)), 0.5))
+
+	con._line.text = "sen"
+	con.complete()
+	_check("tab completes command", con._line.text == "sensitivity ")
+	con._line.text = "map cas"
+	con.complete()
+	_check("tab completes map", con._line.text == "map castle_approach ")
+	con._line.text = "re"
+	con.complete()
+	_check("ambiguous tab keeps prefix", con._line.text == "re")
+
+	con.submit("map castle_approach")
+	_check("map loads", course.map_name() == "Castle Approach")
+	con.submit("reload")
+	_check("reload keeps map", course.map_name() == "Castle Approach")
+	con.submit("seed 1234")
+	await get_tree().physics_frame
+	var lvl = course.get_child(0)
+	_check("seed loads Endless with seed", course.map_name() == "Endless" and lvl.get_seed() == 1234)
+	con.submit("seed new")
+	_check("seed new rolls another", course.get_child(0).get_seed() != 1234)
+
+	print("")
+	if _failures.is_empty():
+		print("PASS")
+	else:
+		for f in _failures:
+			print("FAIL: " + f)
+	get_tree().quit()
+
+
+func _check(what: String, ok: bool) -> void:
+	print("  %s: %s" % [what, str(ok)])
+	if not ok:
+		_failures.append(what)
