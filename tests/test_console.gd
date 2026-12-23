@@ -19,6 +19,10 @@ func _ready() -> void:
 
 	con.submit("sensitivity 2")
 	_check("sensitivity 2 = 0.044 deg/count", is_equal_approx(player.mouse_sensitivity, deg_to_rad(0.044)))
+	con.submit("stats")
+	_check("stats shows the overlay", (main.get_node("Perf") as CanvasLayer).visible)
+	con.submit("stats")
+	_check("stats hides it again", not (main.get_node("Perf") as CanvasLayer).visible)
 	con.submit("volume 0.5")
 	_check("volume 0.5", is_equal_approx(db_to_linear(AudioServer.get_bus_volume_db(0)), 0.5))
 
@@ -40,8 +44,13 @@ func _ready() -> void:
 	await get_tree().physics_frame
 	var lvl = course.get_child(0)
 	_check("seed loads Endless with seed", course.map_name() == "Endless" and lvl.get_seed() == 1234)
+	con.main._start_run()
+	_check("locked seed survives a restart", course.get_child(0).get_seed() == 1234)
 	con.submit("seed new")
 	_check("seed new rolls another", course.get_child(0).get_seed() != 1234)
+	var s1: int = course.get_child(0).get_seed()
+	con.main._start_run()
+	_check("unlocked: every run is a new seed", course.get_child(0).get_seed() != s1)
 
 	con.submit("god")
 	var hp := player.health

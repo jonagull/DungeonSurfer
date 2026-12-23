@@ -41,6 +41,20 @@ func _ready() -> void:
 
 ## Below this height at z the player has fallen off. -INF when the level does
 ## not define one, and the player falls back to its air timer.
+## Zone at p (course/zones.gd). Hand-built levels are all "dungeon".
+func zone_at(p: Vector3) -> String:
+	if _level != null and _level.has_method("zone_at"):
+		return _level.zone_at(p)
+	return "dungeon"
+
+
+## How high the player may go at p (under a roof). INF where nothing caps it.
+func ceiling_height(p: Vector3) -> float:
+	if _level != null and _level.has_method("ceiling_height"):
+		return _level.ceiling_height(p)
+	return INF
+
+
 func kill_height(p: Vector3) -> float:
 	if _level != null and _level.has_method("kill_height"):
 		return _level.kill_height(p)

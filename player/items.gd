@@ -52,7 +52,36 @@ const ITEMS := {
 		"desc": "+50% weapon area, 30 less max HP"},
 	"lucky_coin": {"name": "Lucky Coin", "rarity": "common",
 		"desc": "Chests roll rarer items"},
+	"slide_runes": {"name": "Slide Runes", "rarity": "rare",
+		"desc": "Steer while sliding (more stacks, sharper turns)"},
 }
+
+
+## Items you have to earn: lifetime goblins slain (saved between runs, see
+## main.gd) before chests can roll them.
+const UNLOCKS := {
+	"slide_runes": 150,
+	"double_jump": 400,
+	"chain_lightning": 1000,
+	"phoenix_feather": 2500,
+}
+## Set by main.gd from the save. Starts high so headless tests and anything
+## without a save see every item.
+static var lifetime_kills := 1 << 30
+
+
+static func unlocked(id: String) -> bool:
+	return lifetime_kills >= int(UNLOCKS.get(id, 0))
+
+
+## The next locked item and the kill count it needs, or [] when all are open.
+static func next_unlock(kills: int) -> Array:
+	var best := []
+	for id: String in UNLOCKS:
+		var need: int = UNLOCKS[id]
+		if need > kills and (best.is_empty() or need < best[1]):
+			best = [id, need]
+	return best
 
 
 ## Pick a rarity, then an item of that rarity. `luck` 0..1 shifts weight from
@@ -75,7 +104,9 @@ static func roll(rng: RandomNumberGenerator, luck := 0.0) -> String:
 		if pick <= 0.0:
 			rarity = r
 			break
-	var pool := of_rarity(rarity)
+	var pool := of_rarity(rarity).filter(unlocked)
+	if pool.is_empty():
+		pool = of_rarity("common")
 	return pool[rng.randi() % pool.size()]
 
 

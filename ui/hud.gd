@@ -36,6 +36,10 @@ var _hp_label: Label
 const HP_WIDTH := 300.0
 var _spell_shade: ColorRect
 var _spell_key: Label
+var _boss_name: Label
+var _boss_bg: ColorRect
+var _boss_bar: ColorRect
+const BOSS_WIDTH := 560.0
 
 
 func _ready() -> void:
@@ -46,11 +50,41 @@ func _ready() -> void:
 	_map_label = _label(20, Color(1, 1, 1, 0.7))
 	_map_label.position = Vector2(24, 46)
 
+	# Hit: red creeping in from the screen edges, the middle stays clear.
 	_hit_flash = ColorRect.new()
-	_hit_flash.color = Color(0.85, 0.15, 0.15, 0.0)
 	_hit_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hit_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vignette := Shader.new()
+	vignette.code = """shader_type canvas_item;
+uniform float amount = 0.0;
+void fragment() {
+	vec2 d = abs(UV - 0.5) * 2.0;
+	float edge = smoothstep(0.55, 1.0, max(d.x, d.y) * 0.7 + length(d) * 0.35);
+	COLOR = vec4(0.9, 0.08, 0.06, edge * amount);
+}"""
+	var vmat := ShaderMaterial.new()
+	vmat.shader = vignette
+	_hit_flash.material = vmat
 	add_child(_hit_flash)
+
+	# Boss bar, top centre, only while a boss is near.
+	_boss_name = _label(22, Color(1.0, 0.8, 0.6))
+	_boss_name.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_boss_name.position = Vector2(-BOSS_WIDTH * 0.5, 160)
+	_boss_name.size = Vector2(BOSS_WIDTH, 28)
+	_boss_bg = ColorRect.new()
+	_boss_bg.color = Color(0, 0, 0, 0.5)
+	_boss_bg.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_boss_bg.position = Vector2(-BOSS_WIDTH * 0.5, 192)
+	_boss_bg.size = Vector2(BOSS_WIDTH, 14)
+	add_child(_boss_bg)
+	_boss_bar = ColorRect.new()
+	_boss_bar.color = Color(0.85, 0.22, 0.12)
+	_boss_bar.size = Vector2(BOSS_WIDTH, 14)
+	_boss_bg.add_child(_boss_bar)
+	_boss_name.visible = false
+	_boss_bg.visible = false
 
 	_bar_bg = ColorRect.new()
 	_bar_bg.color = Color(0, 0, 0, 0.35)
@@ -209,8 +243,11 @@ func _process(_delta: float) -> void:
 	_hp_label.text = "HP  %d / %d" % [ceili(player.health), int(player.max_hp())]
 	var speed := player.get_horizontal_speed()
 	_speed_lines.set_speed(speed, not player.is_on_floor())
-	_hit_flash.color.a = player.get_hit_fx() * 0.28
+	(_hit_flash.material as ShaderMaterial).set_shader_parameter("amount", player.get_hit_fx())
+	_update_boss()
 	_crosshair.set_state(player.get_fire_ready(), player.is_zooming())
+	if player.take_hit_marker():
+		_crosshair.hit()
 	var mult := player.get_multiplier()
 	_score_label.text = "%dm    %d gold    %d slain" % [
 		int(player.get_distance()), player.get_coins(), player.get_kills()]
@@ -240,6 +277,26 @@ func _process(_delta: float) -> void:
 
 ## Green +gain while an air strafe is adding speed, red with the reason when
 ## it is not. Hidden on the ground and on ramps, where it means nothing.
+## The nearest boss within sight gets the bar; none, and it hides.
+func _update_boss() -> void:
+	var boss: GoblinArcher = null
+	var best := 220.0
+	for b in get_tree().get_nodes_in_group("boss"):
+		var g := b as GoblinArcher
+		if g == null or g._dying:
+			continue
+		var dist := g.global_position.distance_to(player.global_position)
+		if dist < best:
+			best = dist
+			boss = g
+	_boss_name.visible = boss != null
+	_boss_bg.visible = boss != null
+	if boss != null:
+		_boss_name.text = boss.boss_name
+		var frac := float(boss.health) / maxf(boss.max_health(), 1)
+		_boss_bar.size.x = lerpf(_boss_bar.size.x, BOSS_WIDTH * frac, 0.3)
+
+
 func _update_strafe() -> void:
 	if player.is_on_floor() or player.is_surfing():
 		_strafe_label.text = ""
@@ -303,7 +360,10 @@ func set_score(score: int, flow: float, popup: int, time_left: float, running: b
 	var t := clampf((flow - 1.0) / 7.0, 0.0, 1.0)
 	_flow_label.add_theme_color_override("font_color",
 		Color.WHITE.lerp(Color(1.0, 0.5, 0.15), t))
-	_flow_label.add_theme_font_size_override("font_size", 52 + int(28 * t))
+	# Scale, not font size: every new font size re-rasterises the glyphs, and
+	# that hitched the game ~100 ms on every kill.
+	_flow_label.pivot_offset = Vector2(_flow_label.size.x, _flow_label.size.y * 0.5)
+	_flow_label.scale = Vector2.ONE * (52.0 + 28.0 * t) / 64.0
 	if time_left >= 0.0 and running:
 		_time_label.text = format_time(maxf(time_left, 0.0)) + "     ARCADE"
 		_time_label.add_theme_color_override("font_color",
@@ -321,7 +381,8 @@ func hide_score() -> void:
 func _show_popup(points: int) -> void:
 	_popup_label.text = "+%d" % points
 	# Bigger kills get bigger text, so a fast kill reads as one at a glance.
-	_popup_label.add_theme_font_size_override("font_size", clampi(30 + points / 40, 30, 90))
+	_popup_label.pivot_offset = _popup_label.size * 0.5
+	_popup_label.scale = Vector2.ONE * clampf(30.0 + points / 40.0, 30.0, 90.0) / 40.0
 	_popup_label.modulate.a = 1.0
 	# Offsets, not position: they stay relative to the centre anchor.
 	_popup_label.offset_top = -80.0

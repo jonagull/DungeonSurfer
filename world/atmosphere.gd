@@ -29,7 +29,7 @@ const DEEP := {
 @export var lightning_every := Vector2(7.0, 15.0)
 ## The storm: rain, its sound, lightning and thunder. Toggled from the Esc
 ## menu ("Weather"). Off, the castle top is just overcast.
-var rain_enabled := true
+var rain_enabled := false
 
 var player: SurfPlayer
 var course: SurfCourse
@@ -47,6 +47,14 @@ var _next_lightning := 5.0
 var _thunder_in := -1.0
 var _next_drip := 3.0
 var _rng := RandomNumberGenerator.new()
+## Zone the player is in (course/zones.gd), and the palette actually on
+## screen, easing toward that zone's (or the depth mix in the Dungeon).
+var _zone := "dungeon"
+var _pal := {}
+var _motes: GPUParticles3D
+var _motes_kind := ""
+const PAL_KEYS := ["sky_top", "sky_horizon", "ground_horizon", "ground_bottom", "fog",
+	"fog_density", "sun", "ambient", "sky_energy", "sun_color"]
 
 
 func _ready() -> void:
@@ -57,6 +65,10 @@ func _ready() -> void:
 	_rain_loop = _loop("res://audio/rain_loop.wav")
 	_drone = _loop("res://audio/drone_loop.wav")
 	_build_rain()
+	_motes = GPUParticles3D.new()
+	_motes.emitting = false
+	add_child(_motes)
+	_pal = _target(0.0)
 	_apply(0.0)
 
 
@@ -120,6 +132,20 @@ func _process(delta: float) -> void:
 
 	_lightning(delta, wet if rain_enabled else 0.0)
 	_flash = maxf(_flash - delta * 6.0, 0.0)
+	if course != null and course.has_method("zone_at"):
+		var was := _zone
+		_zone = course.zone_at(player.global_position)
+		# Call it out when you cross into a new zone.
+		if _zone != was and _zone != "dungeon":
+			var announcer := get_tree().get_first_node_in_group("announcer")
+			if announcer != null:
+				announcer.announce(String(Zones.get_value(_zone, "name", "")).to_upper(),
+					Zones.get_value(_zone, "light", Color.WHITE))
+	_ease_palette(delta)
+	_set_motes(Zones.get_value(_zone, "motes", ""))
+	if _motes.emitting:
+		_motes.global_position = player.global_position + Vector3(player.velocity.x, 0.0,
+			player.velocity.z) * 0.6
 	_apply(_depth)
 
 	# Ambience: rain on top, drone and drips below. Wind follows your speed.
@@ -156,18 +182,91 @@ func _apply(d: float) -> void:
 		return
 	var f := _flash * clampf(1.0 - d * 3.0, 0.0, 1.0)
 	if _sky != null:
-		_sky.sky_top_color = _mix("sky_top", d).lerp(Color(0.8, 0.85, 0.95), f * 0.6)
-		_sky.sky_horizon_color = _mix("sky_horizon", d).lerp(Color.WHITE, f * 0.7)
-		_sky.ground_horizon_color = _mix("ground_horizon", d)
-		_sky.ground_bottom_color = _mix("ground_bottom", d)
-		_sky.sky_energy_multiplier = lerpf(TOP.sky_energy, DEEP.sky_energy, d)
-	environment.fog_light_color = _mix("fog", d).lerp(Color(0.85, 0.9, 1.0), f * 0.5)
-	environment.fog_density = lerpf(TOP.fog_density, DEEP.fog_density, d)
-	environment.ambient_light_energy = lerpf(TOP.ambient, DEEP.ambient, d) + f * 1.5
+		_sky.sky_top_color = (_pal.sky_top as Color).lerp(Color(0.8, 0.85, 0.95), f * 0.6)
+		_sky.sky_horizon_color = (_pal.sky_horizon as Color).lerp(Color.WHITE, f * 0.7)
+		_sky.ground_horizon_color = _pal.ground_horizon
+		_sky.ground_bottom_color = _pal.ground_bottom
+		_sky.sky_energy_multiplier = _pal.sky_energy
+	environment.fog_light_color = (_pal.fog as Color).lerp(Color(0.85, 0.9, 1.0), f * 0.5)
+	environment.fog_density = _pal.fog_density
+	environment.ambient_light_energy = _pal.ambient + f * 1.5
 	if sun != null:
-		sun.light_energy = lerpf(TOP.sun, DEEP.sun, d) + f * 3.0
-		# Cold storm light on top, warm torch-glow down below.
-		sun.light_color = Color(0.86, 0.9, 1.0).lerp(Color(1.0, 0.7, 0.45), d)
+		sun.light_energy = _pal.sun + f * 3.0
+		sun.light_color = _pal.sun_color
+
+
+## The palette to head for: the zone's own, or in the Dungeon the storm-to-
+## dungeon mix by depth (cold storm light on top, warm torch-glow below).
+func _target(d: float) -> Dictionary:
+	if Zones.get_value(_zone, "fog") != null:
+		var z: Dictionary = Zones.ALL[_zone]
+		var t := {}
+		for k: String in PAL_KEYS:
+			t[k] = z[k]
+		return t
+	var t := {}
+	for k: String in PAL_KEYS:
+		if k == "sun_color":
+			t[k] = Color(0.86, 0.9, 1.0).lerp(Color(1.0, 0.7, 0.45), d)
+		elif TOP[k] is Color:
+			t[k] = _mix(k, d)
+		else:
+			t[k] = lerpf(TOP[k], DEEP[k], d)
+	return t
+
+
+## Crossfade over a couple of seconds as you cross into a zone.
+func _ease_palette(delta: float) -> void:
+	var t := _target(_depth)
+	var k := 1.0 - exp(-1.2 * delta)
+	for key: String in PAL_KEYS:
+		if t[key] is Color:
+			_pal[key] = (_pal[key] as Color).lerp(t[key], k)
+		else:
+			_pal[key] = lerpf(_pal[key], t[key], k)
+
+
+## Floating particles around the player that say which zone you are in:
+## forge embers rising, ice snow falling, crypt wisps drifting, warcamp ash.
+func _set_motes(kind: String) -> void:
+	if kind == _motes_kind:
+		return
+	_motes_kind = kind
+	_motes.emitting = kind != ""
+	if kind == "":
+		return
+	var cfg: Array = {
+		"embers": [Color(1.0, 0.5, 0.15), Vector3(0, 1, 0), 3.0, 7.0, 0.25, 3.0, 600],
+		"snow": [Color(0.95, 0.97, 1.0), Vector3(0.2, -1, 0), 2.0, 4.0, 0.18, 4.0, 900],
+		"wisps": [Color(0.5, 1.0, 0.6), Vector3(0, 0.3, 0), 0.5, 1.5, 0.35, 5.0, 160],
+		"ash": [Color(0.45, 0.42, 0.40), Vector3(0.3, -0.6, 0), 1.0, 2.5, 0.2, 5.0, 500],
+	}[kind]
+	var mat := ParticleProcessMaterial.new()
+	mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	mat.emission_box_extents = Vector3(45.0, 20.0, 45.0)
+	mat.direction = cfg[1]
+	mat.spread = 25.0
+	mat.initial_velocity_min = cfg[2]
+	mat.initial_velocity_max = cfg[3]
+	mat.gravity = Vector3.ZERO
+	mat.turbulence_enabled = kind == "wisps" or kind == "embers"
+	_motes.process_material = mat
+	_motes.amount = cfg[6]
+	_motes.lifetime = cfg[5]
+	_motes.visibility_aabb = AABB(Vector3(-60, -40, -60), Vector3(120, 80, 120))
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * float(cfg[4])
+	var qm := StandardMaterial3D.new()
+	qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	qm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	qm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	qm.albedo_color = cfg[0]
+	if kind != "ash" and kind != "snow":
+		qm.emission_enabled = true
+		qm.emission = cfg[0]
+		qm.emission_energy_multiplier = 3.0
+	quad.material = qm
+	_motes.draw_pass_1 = quad
 
 
 func _mix(key: String, d: float) -> Color:

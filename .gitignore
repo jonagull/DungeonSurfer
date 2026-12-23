@@ -12,5 +12,7 @@
 .DS_Store
 Thumbs.db
 
-# Strafe logs written while playing from the editor
-logs/
+# Strafe logs written while playing from the editor. .gdignore keeps the
+# editor from importing the .csv files as translations (it froze the game).
+logs/*
+!logs/.gdignore

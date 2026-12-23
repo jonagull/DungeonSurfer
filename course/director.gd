@@ -58,8 +58,30 @@ func _physics_process(_delta: float) -> void:
 			elif _next_z > bomber_from and randf() < bomber_chance * minf(_next_z / 1500.0, 1.0):
 				_pack(at, _next_z, "bomber", randi_range(1, 2))
 			else:
-				_pack(at, _next_z, "wisp", pack_size(distance))
+				_zone_pack(at, _next_z, level, pack_size(distance))
 		_next_z += spacing(distance) * randf_range(0.8, 1.2)
+
+
+## Each zone brings its own creatures (blocks/wisp.gd). Shooters come in
+## smaller packs: three imps at once is a wall of fire.
+const NATIVE := {"forge": "imp", "ice": "wraith", "crypt": "vulture", "warcamp": "glider"}
+
+
+func _zone_pack(at: Array, tz: float, level: Node, size: int) -> void:
+	var zone: String = level.zone_at_z(tz) if level.has_method("zone_at_z") else "dungeon"
+	if zone == "dungeon":
+		if randf() < 0.4:
+			_pack(at, tz, "bat", size + 3)
+		else:
+			_pack(at, tz, "wisp", size)
+		return
+	var kind: String = NATIVE[zone]
+	if randf() < 0.3:
+		_pack(at, tz, "wisp", size)
+	elif kind == "imp" or kind == "wraith":
+		_pack(at, tz, kind, maxi(1, size / 2))
+	else:
+		_pack(at, tz, kind, maxi(1, size - 1))
 
 
 ## A pack hung over the track: spread across it and a little along it, each

@@ -38,6 +38,18 @@ func _setup(size: float, tint: Color) -> void:
 	local_coords = false
 	visibility_aabb = AABB(Vector3(-6, -2, -6), Vector3(12, 6, 12))
 
+	var key := [size, tint]
+	if not _cache.has(key):
+		_cache[key] = _build(size, tint)
+	process_material = _cache[key][0]
+	draw_pass_1 = _cache[key][1]
+
+
+## Built once per look and reused: fresh GPU resources per puff hitched kills.
+static var _cache := {}
+
+
+static func _build(size: float, tint: Color) -> Array:
 	var pm := ParticleProcessMaterial.new()
 	# Born in a ring around the feet and pushed outward flat along the ground
 	# (spread 180 + flatness 1 = every direction in the XZ plane), then
@@ -70,8 +82,6 @@ func _setup(size: float, tint: Color) -> void:
 	var fade_tex := GradientTexture1D.new()
 	fade_tex.gradient = fade
 	pm.color_ramp = fade_tex
-	process_material = pm
-
 	var cloud := SphereMesh.new()
 	cloud.radius = 0.28
 	cloud.height = 0.5
@@ -82,4 +92,4 @@ func _setup(size: float, tint: Color) -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	cloud.material = mat
-	draw_pass_1 = cloud
+	return [pm, cloud]

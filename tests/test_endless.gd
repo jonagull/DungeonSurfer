@@ -24,6 +24,7 @@ func _ready() -> void:
 	for s in SEEDS:
 		var level: SurfEndless = course.get_child(0)
 		level.track_seed = s
+		level.lock_seed = true
 		level.swarm = false
 		level.build_ahead = 14000.0   # past piece 40 plus 10+ more
 		level._ready()   # re-roll with the fixed seed
@@ -157,6 +158,10 @@ func _check_clear_of_channel(level: Node, s: int) -> void:
 			var lo := INF
 			var hi := -INF
 			for ramp in ramps:
+				# A fork has two lanes side by side: judge each tower or skiff
+				# against its own lane only.
+				if piece.has_meta("fork") and absf(ramp.position.x - n.position.x) > 45.0:
+					continue
 				var along: float = n.position.z - ramp.position.z
 				var edge: Vector3 = ramp.edge_point(along)
 				var low: Vector3 = ramp.bottom_point(along)
@@ -430,6 +435,7 @@ func _check_slalom(level: SurfEndless, s: int) -> void:
 			var p: Vector3 = n.position
 			# Best open run of face beside this pillar, over the walls here.
 			var best := 0.0
+			var touches := false
 			for ramp in ramps:
 				# Every slice the pillar spans, not just its centre: on a face
 				# that drifts sideways the footprint smears up or down it.
@@ -443,8 +449,10 @@ func _check_slalom(level: SurfEndless, s: int) -> void:
 							hits.append(up)
 				if hits.is_empty():
 					continue
+				touches = true
 				best = maxf(best, maxf(hits.min(), ramp.width - hits.max()))
-			if best < 12.0:
+			# One that stands clear of every face blocks none of it.
+			if touches and best < 12.0:
 				_failures.append("seed %d: pillar in %s leaves only %.1f m of face open" % [s, piece.name, best])
 		for c in level.checkpoints:
 			for n in piece.get_children():

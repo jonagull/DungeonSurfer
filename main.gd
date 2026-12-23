@@ -28,6 +28,10 @@ var _arcade := false
 var _best_score: Dictionary = {}
 ## Furthest distance per map, saved. Passing it mid-run calls out NEW RECORD.
 var _best_distance: Dictionary = {}
+## Goblins slain across every run, banked when a run ends. Unlocks items
+## (player/items.gd UNLOCKS).
+var _lifetime := 0
+var _lifetime_seen := 0
 var _best_at_start := 0.0
 var _record_called := false
 ## Speed callouts already made this run, in thousands of u/s.
@@ -90,6 +94,10 @@ func _ready() -> void:
 	console.course = _course
 	console.player = _player
 	add_child(console)
+	var perf := PerfOverlay.new()
+	perf.name = "Perf"
+	perf.player = _player
+	add_child(perf)
 	var menu := preload("res://ui/menu.gd").new()
 	menu.name = "Menu"
 	menu.course = _course
@@ -126,11 +134,15 @@ func is_arcade() -> bool:
 
 
 func _start_run() -> void:
-	# The endless track frees what is behind you, so a fresh run rebuilds it.
+	# The endless track frees what is behind you, so a fresh run rebuilds it,
+	# on a fresh seed unless one is locked.
 	for level in _course.get_children():
+		if level is SurfEndless and not level.lock_seed:
+			level.set_seed(randi_range(1, 99999))
 		if level.has_method("restart"):
 			level.restart()
 	_player.respawn(0)
+	_bank_kills()
 	_player.reset_score()
 	_run_time = 0.0
 	_running = true
@@ -174,8 +186,8 @@ func _lose(title: String) -> void:
 		_player.heal_full()
 		_player.respawn(_player.get_checkpoint())
 		return
-	# Score the run, then start over straight away on the start platform --
-	# same seed, so the track you just learned is the one you retry.
+	# Score the run, then start over straight away on the start platform, on
+	# a new track (or the same one if the seed is locked).
 	_end_arcade_run(title)
 	var title_screen: String = _hud.get_finish_text()
 	_start_run()
@@ -203,10 +215,32 @@ func _key() -> String:
 	return _course.map_name()
 
 
+## Adds this run's kills to the lifetime count (before they are reset).
+func _bank_kills() -> void:
+	_lifetime += _player.get_kills()
+
+
+## Quitting (window, menu or console) banks the run so far.
+func _exit_tree() -> void:
+	if save_path != "" and is_instance_valid(_player):
+		_bank_kills()
+		_save_bests()
+
+
+func get_lifetime_kills() -> int:
+	return _lifetime + _player.get_kills()
+
+
 func _load_bests() -> void:
 	var cfg := ConfigFile.new()
-	if save_path == "" or cfg.load(save_path) != OK:
+	if save_path == "":
 		return
+	Items.lifetime_kills = 0
+	if cfg.load(save_path) != OK:
+		return
+	_lifetime = int(cfg.get_value("lifetime", "kills", 0))
+	_lifetime_seen = _lifetime
+	Items.lifetime_kills = _lifetime
 	for level in cfg.get_section_keys("score") if cfg.has_section("score") else []:
 		_best_score[level] = int(cfg.get_value("score", level, 0))
 	for level in cfg.get_section_keys("time") if cfg.has_section("time") else []:
@@ -231,6 +265,7 @@ func _save_bests() -> void:
 		cfg.set_value("distance", level, _best_distance[level])
 	for level: String in _stats:
 		cfg.set_value("stats", level, _stats[level])
+	cfg.set_value("lifetime", "kills", _lifetime)
 	cfg.save(save_path)
 
 
@@ -267,6 +302,10 @@ func _board_text() -> String:
 	lines += "Best score|%d\n" % int(_best_score.get(_key(), 0))
 	lines += "Furthest|%d m\n" % int(_best_distance.get(_key(), 0.0))
 	lines += "Most slain|%d\n" % int(st.get("best_kills", 0))
+	lines += "Lifetime slain|%d\n" % get_lifetime_kills()
+	var next := Items.next_unlock(get_lifetime_kills())
+	if not next.is_empty():
+		lines += "Next unlock|%s at %d\n" % [Items.ITEMS[next[0]].name, next[1]]
 	var runs: Array = st.get("runs", [])
 	if not runs.is_empty():
 		lines += "|\nLAST RUNS|\n"
@@ -302,7 +341,20 @@ func _summary() -> String:
 
 ## Speed milestones and the distance record, called out as they happen.
 func _callouts() -> void:
-	if not _running or _level_up == null:
+	if _level_up == null:
+		return
+	# Crossing a lifetime milestone unlocks an item for every chest after.
+	var total := get_lifetime_kills()
+	if total != _lifetime_seen:
+		for id: String in Items.UNLOCKS:
+			var need: int = Items.UNLOCKS[id]
+			if _lifetime_seen < need and total >= need and save_path != "":
+				_level_up.announce("UNLOCKED: " + String(Items.ITEMS[id].name).to_upper(),
+					Items.color(id))
+		_lifetime_seen = total
+		if save_path != "":
+			Items.lifetime_kills = total
+	if not _running:
 		return
 	var ups := _player.get_horizontal_speed() * 39.37
 	if ups >= (_milestone + 1) * 1000.0:

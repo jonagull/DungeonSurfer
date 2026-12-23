@@ -17,6 +17,16 @@ var _timer := 0.0
 var _waves: Array = []
 
 
+## Latched in _input: a trackpad tap releases before the physics tick sees it.
+var _queued := false
+var _was_held := false
+
+
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("spell"):
+		_queued = true
+
+
 func _ready() -> void:
 	_player = get_parent() as SurfPlayer
 	_bind_keys()
@@ -54,8 +64,12 @@ func charge() -> float:
 
 func _physics_process(delta: float) -> void:
 	_timer = maxf(_timer - delta, 0.0)
-	if Input.is_action_just_pressed("spell") and not get_tree().paused:
+	# Fresh press of the right button, read from the hardware (see mouse_held).
+	var held := SurfPlayer.mouse_held(MOUSE_BUTTON_MASK_RIGHT)
+	if (_queued or (held and not _was_held)) and not get_tree().paused:
 		cast()
+	_queued = false
+	_was_held = held
 	_move(delta)
 
 

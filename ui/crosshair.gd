@@ -18,6 +18,8 @@ class_name Crosshair
 
 var _gap := 7.0
 var _dot_alpha := 1.0
+## Hit marker: 1 the frame a shot kills, fading out.
+var _hit := 0.0
 
 
 func _ready() -> void:
@@ -32,7 +34,13 @@ func set_state(ready_fraction: float, zooming: bool) -> void:
 	# The dot dims while reloading, so "can I shoot" is readable without
 	# looking away from where you are going.
 	_dot_alpha = lerpf(_dot_alpha, 0.25 + 0.75 * ready_fraction, 0.25)
+	_hit = maxf(_hit - get_process_delta_time() / 0.18, 0.0)
 	queue_redraw()
+
+
+## A shot landed: four short diagonals flash round the centre.
+func hit() -> void:
+	_hit = 1.0
 
 
 func _draw() -> void:
@@ -42,3 +50,8 @@ func _draw() -> void:
 	var dot := color
 	dot.a = color.a * _dot_alpha
 	draw_circle(c, thickness * 0.9, dot)
+	if _hit > 0.0:
+		var hc := Color(1.0, 0.85, 1.0, _hit)
+		for dir in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			var n: Vector2 = dir.normalized()
+			draw_line(c + n * 10.0, c + n * 18.0, hc, 2.5)

@@ -47,12 +47,8 @@ var _bob := 0.0
 var _kick := 0.0
 var _tilt := 0.0
 var _glow_mat: StandardMaterial3D
-## Arcane shotgun parts built in code (see _build_shotgun).
-var _rune_mat: StandardMaterial3D
-var _flash: MeshInstance3D
-var _flash_mat: StandardMaterial3D
-## Ejected shells in flight: [mesh, velocity, spin, age].
-var _shells: Array = []
+## The double barrel, model and animation (player/double_barrel.gd).
+var _db: DoubleBarrel
 
 
 func _ready() -> void:
@@ -74,14 +70,24 @@ func set_weapon(w: String) -> void:
 	_rig = _rigs[w]
 	_glow = _glows[w]
 	_kick = 0.0
+	if w == "shotgun" and _db != null:
+		_db.reset()
 
 
-## Recoil when a shot leaves the weapon. The shotgun bucks harder.
+## Recoil when a staff bolt leaves.
 func cast() -> void:
-	_kick = 1.4 if _weapon == "shotgun" else 1.0
-	if _weapon == "shotgun":
-		_kick = 1.5
-		_eject_shell()
+	_kick = 1.0
+
+
+## One barrel goes. `reload_seconds` > 0 when that was the last shell.
+func fire_barrel(barrel: int, reload_seconds: float) -> void:
+	_db.fire(barrel)
+	if reload_seconds > 0.0:
+		_db.reload(reload_seconds)
+
+
+func shotgun_muzzle() -> Vector3:
+	return _db.muzzle()
 
 
 ## Viewmodel parts draw without a depth test, so their order on screen comes
@@ -127,95 +133,19 @@ func _tube(radius: float, length: float) -> CylinderMesh:
 	return c
 
 
-## The arcane shotgun: a stubby double barrel with a wooden stock and forend,
-## violet rune bands and a rune on the receiver. Replaces the old tube-and-gems
-## model from the scene, whose meshes are hidden (the hand and light stay).
+## The double barrel replaces the old scene meshes under ShotgunRig: they are
+## hidden, and the rig keeps doing the sway, bob and tuck.
 func _build_shotgun() -> void:
-	var gun := get_node_or_null("ShotgunRig/Gun") as Node3D
-	if gun == null:
-		return
-	for n in ["Shaft", "Wrap", "Band1", "Barrel", "Band2", "Bell", "Gem1", "Gem2", "Gem3", "Focus"]:
-		var old := gun.get_node_or_null(n) as Node3D
-		if old != null:
-			old.visible = false
-	var wood := _part_mat(Color(0.36, 0.22, 0.12), 0)
-	var wood_front := _part_mat(Color(0.42, 0.26, 0.14), 2)
-	var steel := _part_mat(Color(0.2, 0.19, 0.23), 1)
-	var dark := _part_mat(Color(0.13, 0.12, 0.15), 2)
-	_rune_mat = _part_mat(Color(0.55, 0.22, 1.0), 3, 1.6)
-	var side := PI * 0.5
-	# Forend under the barrels, then the barrels on top of it.
-	_part(gun, _box(Vector3(0.075, 0.05, 0.2)), wood, Vector3(0, -0.01, -0.3))
-	for x in [-0.029, 0.029]:
-		_part(gun, _tube(0.027, 0.5), steel, Vector3(x, 0.04, -0.33), Vector3(side, 0, 0))
-	# A glowing rune rib along the top of the barrels, and a thin muzzle band.
-	_part(gun, _box(Vector3(0.012, 0.012, 0.42)), _rune_mat, Vector3(0, 0.068, -0.34))
-	_part(gun, _box(Vector3(0.118, 0.012, 0.014)), _rune_mat, Vector3(0, 0.07, -0.56))
-	# Receiver, its rune, and the trigger guard.
-	_part(gun, _box(Vector3(0.1, 0.1, 0.17)), dark, Vector3(0, 0.025, -0.02))
-	_part(gun, _tube(0.026, 0.012), _rune_mat, Vector3(0.052, 0.03, -0.02), Vector3(0, 0, side))
-	_part(gun, _tube(0.026, 0.012), _rune_mat, Vector3(-0.052, 0.03, -0.02), Vector3(0, 0, side))
-	# Stock, angled down toward the shoulder.
-	_part(gun, _box(Vector3(0.07, 0.1, 0.26)), wood_front, Vector3(0, -0.035, 0.17), Vector3(0.22, 0, 0))
-	# Muzzle flash: hidden until a shot.
-	var flash_mesh := SphereMesh.new()
-	flash_mesh.radius = 0.09
-	flash_mesh.height = 0.18
-	flash_mesh.radial_segments = 8
-	flash_mesh.rings = 4
-	_flash_mat = _part_mat(Color(0.7, 0.4, 1.0), 3, 4.0)
-	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_flash = _part(gun, flash_mesh, _flash_mat, Vector3(0, 0.04, -0.64))
-	_flash.visible = false
-
-
-## A glowing shell spins out of the right side of the receiver.
-func _eject_shell() -> void:
-	var gun := get_node_or_null("ShotgunRig/Gun") as Node3D
-	if gun == null:
-		return
-	var shell := MeshInstance3D.new()
-	shell.mesh = _tube(0.014, 0.05)
-	var m := _part_mat(Color(0.75, 0.45, 1.0), 3, 4.0)
-	shell.material_override = m
-	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# In the rig's own space, so it flies out beside you however fast you go.
-	var rig := gun.get_parent() as Node3D
-	rig.add_child(shell)
-	shell.position = gun.position + Vector3(0.06, 0.06, -0.02)
-	var vel := Vector3(randf_range(1.2, 1.6), randf_range(1.0, 1.4), 0.3)
-	_shells.append([shell, vel, Vector3(randf_range(8, 14), randf_range(-4, 4), randf_range(6, 12)), 0.0])
-	if _shells.size() > 6:
-		var old: Array = _shells.pop_front()
-		(old[0] as Node).queue_free()
-
-
-func _tick_shotgun_fx(delta: float) -> void:
-	if _flash != null:
-		_flash.visible = _weapon == "shotgun" and _kick > 1.05
-		if _flash.visible:
-			var f := (_kick - 1.05) / 0.45
-			_flash.scale = Vector3(0.6 + 0.6 * f, 0.6 + 0.6 * f, 1.0 + 1.8 * f)
-			_flash_mat.albedo_color.a = f
-	if _rune_mat != null:
-		_rune_mat.emission_energy_multiplier = 1.4 + 0.6 * sin(Time.get_ticks_msec() * 0.004) + 3.0 * _kick
-	var g := Vector3(0, -6.0, 0)
-	for i in range(_shells.size() - 1, -1, -1):
-		var s: Array = _shells[i]
-		var mesh := s[0] as MeshInstance3D
-		s[3] = float(s[3]) + delta
-		if not is_instance_valid(mesh) or float(s[3]) > 0.7:
-			if is_instance_valid(mesh):
-				mesh.queue_free()
-			_shells.remove_at(i)
-			continue
-		s[1] = (s[1] as Vector3) + g * delta
-		mesh.position += (s[1] as Vector3) * delta
-		var spin: Vector3 = s[2]
-		mesh.rotate_object_local(Vector3.RIGHT, spin.x * delta)
-		mesh.rotate_object_local(Vector3.FORWARD, spin.z * delta)
-		(mesh.material_override as StandardMaterial3D).albedo_color.a = 1.0 - float(s[3]) / 0.7
+	var rig := get_node("ShotgunRig") as Node3D
+	var gun := rig.get_node("Gun") as Node3D
+	for n in rig.find_children("*", "MeshInstance3D", true, false):
+		(n as MeshInstance3D).visible = false
+	(gun.get_node("Glow") as OmniLight3D).visible = false
+	_db = DoubleBarrel.new()
+	# Closer and bigger in frame than the old gun, angled a touch inward.
+	_db.position = Vector3(-0.16, 0.12, 0.25)
+	_db.rotation = Vector3(0.04, 0.16, -0.04)
+	rig.add_child(_db)
 
 
 func _process(delta: float) -> void:
@@ -241,6 +171,8 @@ func _process(delta: float) -> void:
 
 	var speed := _player.get_horizontal_speed()
 	var t := clampf(speed / 40.0, 0.0, 1.0)
+	if _db != null:
+		_db.charge = _player.shotgun_charge()
 	var grounded := _player.is_on_floor()
 	var strafe := Input.get_axis("move_left", "move_right")
 
@@ -253,7 +185,6 @@ func _process(delta: float) -> void:
 
 	_tilt = lerpf(_tilt, deg_to_rad(-strafe_tilt * strafe), 1.0 - exp(-8.0 * delta))
 	_kick = maxf(_kick - delta * 6.0, 0.0)
-	_tick_shotgun_fx(delta)
 	var kick := _kick * _kick
 
 	var offset := Vector3(_sway.x, -_sway.y, 0.0) + bob \

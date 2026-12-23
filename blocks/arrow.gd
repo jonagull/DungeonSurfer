@@ -14,6 +14,8 @@ class_name GoblinArrow
 @export var damage := 8.0
 @export var speed := 48.0
 @export var lifetime := 7.0
+## Seconds of chill on a hit (frost wraith bolts): weaker air strafe.
+@export var chill := 0.0
 
 var _age := 0.0
 
@@ -36,4 +38,6 @@ func _on_body_entered(body: Node3D) -> void:
 		return
 	if body is SurfPlayer:
 		(body as SurfPlayer).take_hit(speed_drain, damage)
+		if chill > 0.0:
+			(body as SurfPlayer).chill(chill)
 	queue_free()

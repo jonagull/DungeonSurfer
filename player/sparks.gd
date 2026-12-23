@@ -40,10 +40,24 @@ static func trail(parent: Node3D, tint: Color, size := 1.0, rate := 40) -> Spark
 	return s
 
 
+## Built materials and meshes by look, so a kill reuses them instead of
+## building fresh GPU resources every time (that hitched every kill).
+static var _cache := {}
+static var _shrink: CurveTexture
+
+
 func _setup(tint: Color, size: float, speed: float, gravity: float, spread_deg: float) -> void:
 	local_coords = false
 	visibility_aabb = AABB(Vector3(-20, -20, -20), Vector3(40, 40, 40))
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var key := [tint, size, speed, gravity, spread_deg]
+	if not _cache.has(key):
+		_cache[key] = _build(tint, size, speed, gravity, spread_deg)
+	process_material = _cache[key][0]
+	draw_pass_1 = _cache[key][1]
+
+
+static func _build(tint: Color, size: float, speed: float, gravity: float, spread_deg: float) -> Array:
 	var pm := ParticleProcessMaterial.new()
 	pm.direction = Vector3.UP
 	pm.spread = spread_deg
@@ -54,12 +68,15 @@ func _setup(tint: Color, size: float, speed: float, gravity: float, spread_deg: 
 	pm.damping_max = 4.0
 	pm.scale_min = 0.6 * size
 	pm.scale_max = 1.2 * size
-	var curve := Curve.new()
-	curve.add_point(Vector2(0.0, 1.0))
-	curve.add_point(Vector2(1.0, 0.0))
-	var curve_tex := CurveTexture.new()
-	curve_tex.curve = curve
-	pm.scale_curve = curve_tex
+	# One shared shrink curve: each new CurveTexture logs an "RGBFloat not
+	# supported" warning with a backtrace, which stalls a game run from the editor.
+	if _shrink == null:
+		var curve := Curve.new()
+		curve.add_point(Vector2(0.0, 1.0))
+		curve.add_point(Vector2(1.0, 0.0))
+		_shrink = CurveTexture.new()
+		_shrink.curve = curve
+	pm.scale_curve = _shrink
 	# White-hot at birth, cooling to the tint, then gone.
 	var ramp := Gradient.new()
 	ramp.set_color(0, Color(1.0, 0.97, 0.85, 1.0))
@@ -68,8 +85,6 @@ func _setup(tint: Color, size: float, speed: float, gravity: float, spread_deg: 
 	var ramp_tex := GradientTexture1D.new()
 	ramp_tex.gradient = ramp
 	pm.color_ramp = ramp_tex
-	process_material = pm
-
 	var spark := SphereMesh.new()
 	spark.radius = 0.09
 	spark.height = 0.18
@@ -81,4 +96,4 @@ func _setup(tint: Color, size: float, speed: float, gravity: float, spread_deg: 
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	spark.material = mat
-	draw_pass_1 = spark
+	return [pm, spark]

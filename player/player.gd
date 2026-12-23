@@ -20,6 +20,8 @@ var health := 100.0
 ## Console cheats. god: no damage, no hazards. noclip: fly through walls.
 var god := false
 var noclip := false
+## Seconds left of a frost wraith's chill: half air-strafe gain.
+var _chill := 0.0
 var _since_hit := 99.0
 ## Phoenix Feathers spent this run.
 var _phoenix_used := 0
@@ -121,15 +123,26 @@ var _phoenix_used := 0
 @export var fireball_cooldown := 0.45
 ## Arcane shotgun: a cone of short-lived bolts, each able to kill one enemy, so
 ## one blast clears a cluster. Slower to fire and useless at range.
-@export var shotgun_cooldown := 0.8
+## Double barrel: one barrel per click, the second right behind the first,
+## then a reload (player/double_barrel.gd plays it).
+@export var shotgun_refire := 0.13
+@export var shotgun_reload := 0.85
 @export var shotgun_pellets := 9
 ## Half-angle of the cone, degrees.
 @export var shotgun_spread := 8.0
 ## Metres a pellet flies before fizzling.
 @export var shotgun_range := 45.0
+## Momentum magic: the shotgun's charge runs 0..1 between these speeds (m/s),
+## the same range the gold multiplier climbs over. Full charge: more pellets,
+## a tighter cone, longer reach, bigger hits, and the gun's runes blaze.
+## Blast-jump: m/s of shove at point blank, fading to 0 at blast_jump_range m.
+@export var blast_jump := 11.0
+@export var blast_jump_range := 7.0
+@export var charge_speed_min := 12.0
+@export var charge_speed_max := 48.0
 ## How far ahead to look for what the crosshair is covering.
 @export var aim_distance := 900.0
-@export var start_in_third_person := true
+@export var start_in_third_person := false
 ## Weapons fire on their own (player/arsenal.gd): you steer, the build kills.
 ## The left mouse button fires an aimed shot on top, either way.
 @export var auto_attack := true
@@ -240,6 +253,36 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+## A press seen this tick. A trackpad tap sends press and release in the same
+## instant, so "is the button held" alone never saw it and nothing fired.
+var _attack_queued := false
+## Seconds a click stays queued. A click a moment before the shotgun is ready
+## fires the instant it is, instead of being dropped -- dropped clicks felt
+## like input lag. Quake-style: holding the button refires too.
+const ATTACK_BUFFER := 0.25
+var _attack_buffer := 0.0
+## Shells in the double barrel.
+var _shells := 2
+## View kick from a shot, radians of pitch. Quake's punchangle: the view snaps
+## up and springs back, rather than shaking.
+var _punch := 0.0
+var _hit_marker := false
+
+
+## The hardware button state, read directly. On macOS a click's press can reach
+## the game only together with its release, so every shot fired late; asking
+## the OS whether the button is down right now does not wait for that event.
+## Only while playing (mouse captured), so menu clicks never fire.
+static func mouse_held(mask: MouseButtonMask) -> bool:
+	return OS.get_name() == "macOS" and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \
+		and DisplayServer.mouse_get_button_state() & mask != 0
+
+
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("attack"):
+		_attack_queued = true
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens := mouse_sensitivity * (zoom_sensitivity if _zooming else 1.0)
@@ -260,6 +303,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_chill = maxf(_chill - delta, 0.0)
 	if noclip:
 		_noclip_move(delta)
 		return
@@ -307,7 +351,7 @@ func _physics_process(delta: float) -> void:
 		# fast flick of the mouse drags your velocity round with your view
 		# (costing a little speed on a sharp turn) instead of leaving the view
 		# ahead of your velocity, where every tick brakes you.
-		_accelerate(wish_dir, air_cap * _boots(), air_accel, delta, max_speed)
+		_accelerate(wish_dir, air_cap * _boots(), air_accel * (0.5 if _chill > 0.0 else 1.0), delta, max_speed)
 		_coach_strafe(input, wish_dir, get_horizontal_speed() - before, delta)
 		# Half the gravity before the move and half after, as Source does: the
 		# position follows the true arc, so jump heights do not depend on the
@@ -325,6 +369,7 @@ func _physics_process(delta: float) -> void:
 
 	var was_on_floor := is_on_floor()
 	move_and_slide()
+	_clamp_to_ceiling()
 	_clip_velocity_to_surfaces()
 	if not on_floor and not is_on_floor():
 		velocity.y -= gravity * delta * 0.5
@@ -344,7 +389,15 @@ func _physics_process(delta: float) -> void:
 
 	_zooming = Input.is_action_pressed("zoom")
 	_fire_timer = maxf(_fire_timer - delta, 0.0)
-	if Input.is_action_pressed("attack") and _fire_timer <= 0.0:
+	if _shells == 0 and _fire_timer <= 0.0:
+		_shells = 2
+	if _attack_queued or Input.is_action_pressed("attack") or mouse_held(MOUSE_BUTTON_MASK_LEFT):
+		_attack_buffer = ATTACK_BUFFER
+	else:
+		_attack_buffer = maxf(_attack_buffer - delta, 0.0)
+	_attack_queued = false
+	if _attack_buffer > 0.0 and _fire_timer <= 0.0 and not get_tree().paused:
+		_attack_buffer = 0.0
 		_shoot_fireball()
 	_dash_timer = maxf(_dash_timer - delta, 0.0)
 	_dash_fx = maxf(_dash_fx - delta * 2.5, 0.0)
@@ -528,13 +581,37 @@ func _slide(wish_dir: Vector3, delta: float) -> void:
 	velocity.x *= k
 	velocity.z *= k
 	# Steer by turning the velocity toward where you hold, keeping its size.
-	if wish_dir.length() > 0.1 and speed > 0.5:
-		var turned := flat.normalized().slerp(wish_dir, minf(2.0 * delta, 1.0)) * speed * k
+	# Only with Slide Runes: without them a slide is committed to its line.
+	var runes := item("slide_runes")
+	if runes > 0 and wish_dir.length() > 0.1 and speed > 0.5:
+		var turned := flat.normalized().slerp(wish_dir, minf(2.0 * runes * delta, 1.0)) * speed * k
 		velocity.x = turned.x
 		velocity.z = turned.z
 	var n := get_floor_normal()
 	var downhill := Vector3.DOWN - n * n.dot(Vector3.DOWN)
 	velocity += downhill * gravity * delta
+
+
+func chill(seconds: float) -> void:
+	_chill = maxf(_chill, seconds)
+
+
+## Ice pads (course/zones.gd) are nearly frictionless.
+func _zone_friction() -> float:
+	if course == null:
+		return 1.0
+	return Zones.get_value(course.zone_at(global_position), "friction", 1.0)
+
+
+## Under the dungeon vault: kick as high as you like, but stop under it
+## instead of flying out through the roof.
+func _clamp_to_ceiling() -> void:
+	if course == null or noclip:
+		return
+	var top: float = course.ceiling_height(global_position) - 2.5
+	if global_position.y > top:
+		global_position.y = top
+		velocity.y = minf(velocity.y, 0.0)
 
 
 func is_sliding() -> bool:
@@ -563,7 +640,7 @@ func _apply_friction(delta: float) -> void:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		return
-	var drop := maxf(speed, stop_speed) * friction * delta
+	var drop := maxf(speed, stop_speed) * friction * _zone_friction() * delta
 	var scale := maxf(speed - drop, 0.0) / speed
 	velocity.x *= scale
 	velocity.z *= scale
@@ -585,6 +662,8 @@ func _update_camera(strafe_input: float, delta: float) -> void:
 	_camera.fov = lerpf(_camera.fov, target_fov, 1.0 - exp(-rate * delta))
 	var target_roll := deg_to_rad(-strafe_roll * strafe_input)
 	_camera.rotation.z = lerpf(_camera.rotation.z, target_roll, 1.0 - exp(-8.0 * delta))
+	_punch = lerpf(_punch, 0.0, 1.0 - exp(-18.0 * delta))
+	_camera.rotation.x = _punch
 	# Screen shake: squared, so small kicks stay subtle and blasts really hit.
 	_shake = maxf(_shake - delta * 2.5, 0.0)
 	var s := _shake * _shake * 0.35
@@ -707,12 +786,14 @@ func get_surface_normal() -> Vector3:
 func set_weapon(w: String) -> void:
 	weapon = w
 	_fire_timer = 0.0
+	_shells = 2
 	_viewmodel.set_weapon(w)
 
 
 func _weapon_cooldown() -> float:
-	var base := shotgun_cooldown if weapon == "shotgun" else fireball_cooldown
-	return base * fire_rate_scale()
+	if weapon == "shotgun":
+		return shotgun_refire if _shells > 0 else shotgun_reload * fire_rate_scale()
+	return fireball_cooldown * fire_rate_scale()
 
 
 ## Big Bolts and Piercing Bolts, on any bolt before it is added to the world.
@@ -724,15 +805,23 @@ func _apply_bolt_items(bolt: Fireball) -> void:
 
 
 func _shoot_fireball() -> void:
+	if weapon == "shotgun" and _shells <= 0:
+		return
 	if weapon == "shotgun":
-		Sfx.play(self, "shotgun", 0.0, randf_range(0.95, 1.15))
-		Sfx.play(self, "shell", 0.0, randf_range(1.2, 1.5))
+		var barrel := 2 - _shells
+		_shells -= 1
+		var c := shotgun_charge()
+		# Charged blasts sound heavier: louder and a little deeper.
+		Sfx.play(self, "shotgun", 3.0 * c, (randf_range(1.05, 1.2) if barrel == 0 else randf_range(0.95, 1.05)) - 0.12 * c)
+		_punch += 0.045 * (1.0 + 0.6 * c)
+		_fire_timer = _weapon_cooldown()
+		_viewmodel.fire_barrel(barrel, _fire_timer if _shells == 0 else 0.0)
 	else:
 		Sfx.play(self, "fireball", -4.0, randf_range(0.92, 1.08))
 		Sfx.play(self, "cast", 0.0, randf_range(1.4, 1.6))
-	_fire_timer = _weapon_cooldown()
-	if _viewmodel.visible:
-		_viewmodel.cast()
+		_fire_timer = _weapon_cooldown()
+		if _viewmodel.visible:
+			_viewmodel.cast()
 
 	var cam := _camera.global_position
 	var look := -_camera.global_basis.z
@@ -773,27 +862,83 @@ func _shoot_fireball() -> void:
 
 ## Shotgun: pellets spread evenly over a disc of the cone, with a little jitter,
 ## so the pattern is dependable rather than a lottery.
+##
+## Hitscan, like Quake: each pellet is resolved on the tick you click. A ray
+## finds the wall it would stop at, then a pellet sweeps that whole stretch at
+## once (fireball.gd's swept check, so items like Piercing still apply). What
+## you see is a tracer from the gun's real muzzle and a puff where it lands.
 func _fire_pellets(host: Node, muzzle: Vector3, dir: Vector3) -> void:
 	var up := Vector3.UP if absf(dir.y) < 0.95 else Vector3.RIGHT
 	var right := dir.cross(up).normalized()
 	up = right.cross(dir).normalized()
-	var cone := tan(deg_to_rad(shotgun_spread))
-	var pellets := shotgun_pellets + 3 * item("extra_pellets")
+	var c := shotgun_charge()
+	var cone := tan(deg_to_rad(shotgun_spread * (1.0 - 0.35 * c)))
+	var pellets := shotgun_pellets + 3 * item("extra_pellets") + roundi(4.0 * c)
+	var reach := shotgun_range * (1.0 + 0.6 * c)
+	var space := get_world_3d().direct_space_state
+	var tick := 1.0 / Engine.physics_ticks_per_second
+	var from_gun: Vector3 = _viewmodel.shotgun_muzzle() if _viewmodel.visible else muzzle
+	# Purple at a jog, white-hot pink at full charge.
+	var tint := Color(0.75, 0.35, 1.0).lerp(Color(1.0, 0.75, 1.0), c)
+	var kills_before := _kills
+	var blast_dist := INF
 	for i in pellets:
 		# Centre pellet, then rings by golden angle.
 		var r := sqrt(float(i) / maxf(pellets - 1, 1)) * cone
 		var a := i * 2.39996 + randf_range(-0.2, 0.2)
 		var d := (dir + right * cos(a) * r + up * sin(a) * r).normalized()
+		var end := muzzle + d * reach
+		var q := PhysicsRayQueryParameters3D.create(muzzle, end)
+		q.exclude = [get_rid()]
+		var hit := space.intersect_ray(q)
+		if hit.has("position"):
+			end = hit["position"]
+		var dist := muzzle.distance_to(end)
+		if i == 0 and hit.has("position"):
+			blast_dist = dist
 		var p: Fireball = FIREBALL.instantiate()
-		p.speed = 110.0
-		p.max_range = shotgun_range
-		p.enemy_radius = 2.2
+		p.max_range = maxf(dist, 0.1)
+		p.speed = (dist + 1.0) / tick
+		p.enemy_radius = 2.2 * (1.0 + 0.35 * c)
 		p.size_scale = 0.35
 		_apply_bolt_items(p)
-		p.tint = Color(0.75, 0.35, 1.0)
+		p.tint = tint
+		p.visible = false
 		host.add_child(p)
 		p.global_position = muzzle
 		p.look_at(muzzle + d, Vector3.UP if absf(d.y) < 0.99 else Vector3.RIGHT)
+		var killed := p.sweep(tick)
+		Fireball.tracer(host, from_gun, end, tint)
+		if hit.has("position") and not killed:
+			Sparks.burst(self, end, tint, 4, 6.0, 0.6, 0.25)
+	# Several goblins in one blast: a heavier shake and a rising crunch per
+	# extra kill. ponytail: no hit-stop, it read as lag on the Mac.
+	# Arcane blast-jump: a point-blank shot into a wall or the floor shoves you
+	# away from it. Fire at your feet to pop up, at a ramp to kick off it.
+	if blast_dist < blast_jump_range:
+		velocity -= dir * blast_jump * (1.0 - blast_dist / blast_jump_range)
+	var multi := _kills - kills_before
+	if multi >= 2:
+		shake(0.15 * multi)
+		Sfx.play(self, "smack", 2.0, 0.8 + 0.15 * multi)
+
+
+## Momentum magic, 0..1 from charge_speed_min to charge_speed_max.
+func shotgun_charge() -> float:
+	return clampf((get_horizontal_speed() - charge_speed_min)
+		/ (charge_speed_max - charge_speed_min), 0.0, 1.0)
+
+
+## A pellet or bolt killed something: the crosshair flashes a hit marker.
+func hit_confirmed() -> void:
+	_hit_marker = true
+
+
+## True once per hit, for the HUD.
+func take_hit_marker() -> bool:
+	var h := _hit_marker
+	_hit_marker = false
+	return h
 
 
 ## Taken an arrow: lose a slice of speed.
@@ -990,6 +1135,10 @@ func reset_score() -> void:
 
 ## 0 just after firing, 1 when the next fireball is ready. Drives the crosshair.
 func get_fire_ready() -> float:
+	# The double barrel shows its state on the gun (the receiver gems and the
+	# reload itself), so its crosshair stays still.
+	if weapon == "shotgun":
+		return 1.0
 	var cooldown := _weapon_cooldown()
 	if cooldown <= 0.0:
 		return 1.0

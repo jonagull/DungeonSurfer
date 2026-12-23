@@ -11,14 +11,21 @@ class_name Wisp
 ##             sideways off your line. Killed first, it blows up harmlessly for
 ##             you and takes the swarm around it with it.
 ##   elite  -- big and gold, takes several hits, drops a chest.
+## And one per zone (course/zones.gd), swapped in by the swarm director:
+##   bat     -- Dungeon. Small, dark, fast; comes in flocks.
+##   imp     -- Forge. Hangs back and lobs firebolts.
+##   wraith  -- Ice Caves. Frost bolts: a hit chills your air strafe.
+##   vulture -- Crypt. Circles, then dives at you in a straight line.
+##   glider  -- Warcamp. A goblin on a hide wing; blows up close, like a bomber.
 ##
 ## No collision body: weapons find it through the "enemies" group by distance,
 ## so a fast bolt cannot tunnel past it. The body sits 0.9 m up, where bolts
 ## aim at every enemy.
 
 const CHEST := preload("res://blocks/chest.tscn")
+const ARROW := preload("res://blocks/arrow.tscn")
 
-@export_enum("wisp", "bomber", "elite") var kind := "wisp"
+@export_enum("wisp", "bomber", "elite", "bat", "imp", "wraith", "vulture", "glider") var kind := "wisp"
 ## Swings this far either side of `home`, along `axis`, at this rate (rad/s).
 @export var patrol_range := 14.0
 @export var patrol_speed := 0.9
@@ -47,6 +54,13 @@ var _body: MeshInstance3D
 var _mat: StandardMaterial3D
 var _colour := Color.WHITE
 var _flash := 0.0
+## Imp / wraith: time to the next bolt.
+var _cool := 0.0
+## Vulture: diving along _dive_dir for _dive_t more seconds, then easing home.
+var _dive_t := 0.0
+var _dive_dir := Vector3.ZERO
+var _return_t := 0.0
+var _dive_cool := 0.0
 
 
 func _ready() -> void:
@@ -65,6 +79,23 @@ func _ready() -> void:
 			hp = maxi(hp, 6)
 			coin_drop = 12
 			scale = Vector3.ONE * 2.4
+		"bat":
+			patrol_speed *= 1.8
+			hit_drain = 0.06
+			touch_damage = 6.0
+			coin_drop = 1
+		"imp", "wraith":
+			patrol_speed *= 0.5
+			coin_drop = 3
+			_cool = randf_range(1.0, 2.5)
+		"vulture":
+			patrol_range *= 1.3
+			coin_drop = 3
+			_dive_cool = randf_range(1.0, 3.0)
+		"glider":
+			patrol_speed *= 0.35
+			patrol_range *= 1.8
+			coin_drop = 4
 	_build()
 
 
@@ -77,7 +108,7 @@ func _physics_process(delta: float) -> void:
 			return
 	var to := _player.global_position + Vector3(0.0, 0.2, 0.0) - global_position
 	var dist := to.length()
-	if kind == "bomber" and dist < fuse_range:
+	if (kind == "bomber" or kind == "glider") and dist < fuse_range:
 		_explode(true)
 		return
 	if dist < 1.8 * scale.x:
@@ -87,10 +118,23 @@ func _physics_process(delta: float) -> void:
 	if not _home_set:
 		home = global_position
 		_home_set = true
+	if kind == "imp" or kind == "wraith":
+		_cool -= delta
+		if _cool <= 0.0 and dist < 90.0:
+			_cool = randf_range(2.2, 3.2)
+			_bolt()
+	if kind == "vulture" and _dive(delta, to, dist):
+		return
 	_phase += delta * patrol_speed
 	var target := home + axis * sin(_phase) * patrol_range + Vector3.UP * sin(_phase * 1.7) * 1.2
+	if _return_t > 0.0:
+		# Back from a dive: glide home rather than snap.
+		_return_t -= delta
+		target = global_position.lerp(target, 1.0 - exp(-3.0 * delta))
 	velocity = (target - global_position) / maxf(delta, 0.0001)
 	global_position = target
+	if kind == "imp" or kind == "wraith" or kind == "vulture" or kind == "glider":
+		look_at(_player.global_position, Vector3.UP)
 	_t += delta * (8.0 if kind == "elite" else 14.0)
 	for i in _wings.size():
 		_wings[i].rotation.z = (1.0 if i == 0 else -1.0) * sin(_t) * 0.7
@@ -102,6 +146,49 @@ func _physics_process(delta: float) -> void:
 		_mat.emission_energy_multiplier = 2.0 + 6.0 * pulse * near
 	_flash = maxf(_flash - delta * 6.0, 0.0)
 	_mat.albedo_color = _colour.lerp(Color.WHITE, _flash)
+
+
+## Imp and wraith: a bolt at where you are going, half-led like an arrow.
+func _bolt() -> void:
+	var muzzle := global_position + Vector3(0, 0.9, 0)
+	var target := _player.global_position + Vector3(0, 0.9, 0)
+	var arrow: Area3D = ARROW.instantiate()
+	arrow.speed = 38.0
+	arrow.speed_drain = 0.1
+	arrow.damage = 6.0 if kind == "imp" else 3.0
+	if kind == "wraith":
+		arrow.chill = 2.0
+	target += _player.velocity * (muzzle.distance_to(target) / arrow.speed) * 0.4
+	_host().add_child(arrow)
+	arrow.global_position = muzzle
+	arrow.look_at(target, Vector3.UP)
+	var glow := MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = 0.45
+	ball.height = 0.9
+	glow.mesh = ball
+	glow.material_override = _mat
+	arrow.add_child(glow)
+	Sfx.play(self, "fireball", -10.0, 1.4 if kind == "imp" else 0.7)
+
+
+## Vulture: once you are close, fold the wings and come straight at where you
+## are. Easy to read, so it is a test of aim, not reflexes. True while diving.
+func _dive(delta: float, to: Vector3, dist: float) -> bool:
+	_dive_cool -= delta
+	if _dive_t > 0.0:
+		_dive_t -= delta
+		global_position += _dive_dir * 46.0 * delta
+		if _dive_t <= 0.0:
+			_return_t = 2.0
+		return true
+	if _dive_cool <= 0.0 and dist < 55.0 and dist > 12.0:
+		_dive_cool = randf_range(4.0, 6.0)
+		_dive_t = 1.6
+		_dive_dir = to.normalized()
+		Sfx.play(self, "zap", -4.0, 0.5)
+		return true
+	return false
 
 
 ## Hit by a weapon. Elites soak a few; everything else dies.
@@ -121,7 +208,7 @@ func die() -> void:
 	if player != null:
 		player.add_kill()
 	match kind:
-		"bomber":
+		"bomber", "glider":
 			_explode(false)
 			return
 		"elite":
@@ -194,6 +281,9 @@ func _vanish() -> void:
 
 
 func _build() -> void:
+	if kind in ["bat", "imp", "wraith", "vulture", "glider"]:
+		_build_creature()
+		return
 	_colour = {"wisp": Color(0.55, 1.0, 0.75), "bomber": Color(1.0, 0.4, 0.15),
 		"elite": Color(1.0, 0.8, 0.25)}[kind]
 	_mat = StandardMaterial3D.new()
@@ -225,3 +315,97 @@ func _build() -> void:
 		wing.position = Vector3(side * 0.55, 0.0, 0.0)
 		pivot.add_child(wing)
 		_wings.append(pivot)
+
+
+## The zone creatures: a body, a few parts, a pair of flapping wings. All
+## primitives, so they read by silhouette and colour at speed.
+func _build_creature() -> void:
+	var spec: Dictionary = {
+		"bat": {"body": Color(0.22, 0.16, 0.22), "glow": 0.6, "r": 0.35, "wing": Color(0.12, 0.08, 0.12), "span": Vector3(1.0, 0.04, 0.55)},
+		"imp": {"body": Color(1.0, 0.35, 0.1), "glow": 2.5, "r": 0.5, "wing": Color(0.35, 0.06, 0.04), "span": Vector3(1.2, 0.05, 0.7)},
+		"wraith": {"body": Color(0.6, 0.85, 1.0), "glow": 1.8, "r": 0.5, "wing": Color(0.55, 0.75, 0.9), "span": Vector3(0.5, 1.6, 0.08)},
+		"vulture": {"body": Color(0.86, 0.82, 0.72), "glow": 0.4, "r": 0.5, "wing": Color(0.75, 0.7, 0.6), "span": Vector3(2.2, 0.05, 0.8)},
+		"glider": {"body": Color(0.44, 0.62, 0.30), "glow": 0.3, "r": 0.45, "wing": Color(0.55, 0.40, 0.25), "span": Vector3(2.4, 0.08, 1.6)},
+	}[kind]
+	_colour = spec.body
+	_mat = StandardMaterial3D.new()
+	_mat.albedo_color = _colour
+	_mat.emission_enabled = true
+	_mat.emission = _colour
+	_mat.emission_energy_multiplier = spec.glow
+	if kind == "wraith":
+		_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_mat.albedo_color = Color(_colour, 0.7)
+	_body = MeshInstance3D.new()
+	var body_mesh: Mesh
+	if kind == "wraith":
+		var cap := CapsuleMesh.new()
+		cap.radius = 0.5
+		cap.height = 2.2
+		body_mesh = cap
+	else:
+		var sphere := SphereMesh.new()
+		sphere.radius = spec.r
+		sphere.height = spec.r * 2.0
+		body_mesh = sphere
+	_body.mesh = body_mesh
+	_body.material_override = _mat
+	_body.position = Vector3(0.0, 0.9, 0.0)
+	add_child(_body)
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = spec.wing
+	var eye := StandardMaterial3D.new()
+	eye.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	eye.albedo_color = Color(1.0, 0.2, 0.1) if kind != "wraith" else Color(0.9, 1.0, 1.0)
+	# Eyes, facing -Z (look_at points -Z at you).
+	for side: float in [-1.0, 1.0]:
+		_bit(SphereMesh.new(), Vector3(side * 0.15, 1.0, -spec.r * 0.9), Vector3.ONE * 0.14, eye)
+	match kind:
+		"imp":
+			for side: float in [-1.0, 1.0]:
+				var horn := CylinderMesh.new()
+				horn.top_radius = 0.0
+				horn.bottom_radius = 0.12
+				horn.height = 0.5
+				_bit(horn, Vector3(side * 0.25, 1.4, 0.0), Vector3.ONE, dark).rotation.z = -side * 0.4
+		"vulture":
+			var beak := CylinderMesh.new()
+			beak.top_radius = 0.0
+			beak.bottom_radius = 0.14
+			beak.height = 0.6
+			_bit(beak, Vector3(0, 0.95, -0.7), Vector3.ONE, dark).rotation.x = -PI * 0.5
+		"glider":
+			# The goblin hangs under the wing: body below, ears out.
+			var torso := CapsuleMesh.new()
+			torso.radius = 0.3
+			torso.height = 0.9
+			var cloth := StandardMaterial3D.new()
+			cloth.albedo_color = Color(0.55, 0.29, 0.22)
+			_bit(torso, Vector3(0, 0.25, 0), Vector3.ONE, cloth)
+	var wing_y := 1.9 if kind == "glider" else 0.95
+	for side: float in [-1.0, 1.0]:
+		var pivot := Node3D.new()
+		pivot.position = Vector3(side * spec.r * 0.8, wing_y, 0.0)
+		add_child(pivot)
+		var wing := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = spec.span
+		wing.mesh = box
+		wing.material_override = dark
+		wing.position = Vector3(side * spec.span.x * 0.5, 0.0, 0.0)
+		if kind == "wraith":
+			wing.position = Vector3(side * 0.2, -0.9, 0.2)   # trailing tatters
+		pivot.add_child(wing)
+		# A glider's wing is rigid: it soars, it does not flap.
+		if kind != "glider":
+			_wings.append(pivot)
+
+
+func _bit(mesh: Mesh, pos: Vector3, size: Vector3, mat: Material) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	m.mesh = mesh
+	m.material_override = mat
+	m.position = pos
+	m.scale = size
+	add_child(m)
+	return m

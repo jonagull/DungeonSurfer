@@ -4,7 +4,7 @@ extends Node
 ## Headless measures CPU (scripts, physics) only. ./run.sh bench
 
 const SPEED := 45.0
-const SECONDS := 30
+var SECONDS := int(OS.get_environment("BENCH_SECONDS")) if OS.get_environment("BENCH_SECONDS") != "" else 30
 
 var _main: Node
 var _player: SurfPlayer
@@ -58,6 +58,11 @@ func _physics_process(delta: float) -> void:
 		for g in get_tree().get_nodes_in_group("enemies"):
 			if g is GoblinArcher:
 				g.queue_free()
+	# BENCH_SHOOT=1: fire the shotgun the whole ride, the way a player does.
+	if OS.get_environment("BENCH_SHOOT") != "" and Engine.get_physics_frames() % 100 == 0:
+		_player.weapon = "shotgun"
+		_player._shells = 2
+		_player._shoot_fireball()
 	_tz += SPEED * delta
 	var at: Array = _level.centre_at(_tz)
 	if not at.is_empty():

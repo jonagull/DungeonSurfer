@@ -26,9 +26,10 @@ const COMMANDS := {
 	"maps": ["maps", "list maps"],
 	"reload": ["reload", "reload the current map (new seed on Endless)"],
 	"restart": ["restart", "restart the run, same seed"],
-	"seed": ["seed [n|new]", "show seed, or load Endless with seed n / a new seed"],
+	"seed": ["seed [n|new]", "show seed; n locks Endless to that seed, new unlocks (new track every run)"],
 	"god": ["god", "toggle no damage"],
 	"noclip": ["noclip", "toggle flying through walls (Space up, Shift fast)"],
+	"stats": ["stats", "toggle the performance overlay (also F3)"],
 	"quit": ["quit", "quit the game"],
 }
 ## Toggle key as a physical keycode, set from Settings. 0 = default (§ or `).
@@ -255,10 +256,17 @@ func _cmd_seed(a: Array) -> void:
 			return
 		if course.map_name() != "Endless":
 			course.build_map(course.index_of("Endless"))
-		course.get_child(0).set_seed(n)
+		# A number locks it so every retry replays it; "new" goes back to
+		# a fresh track every run.
+		var endless: SurfEndless = course.get_child(0)
+		endless.lock_seed = a[0] != "new"
+		endless.set_seed(n)
 		main._start_run()
 	var lvl := course.get_child(0) if course.get_child_count() > 0 else null
-	_print("seed %d" % lvl.get_seed() if lvl is SurfEndless else "not on Endless")
+	if lvl is SurfEndless:
+		_print("seed %d%s" % [lvl.get_seed(), " (locked)" if lvl.lock_seed else ""])
+	else:
+		_print("not on Endless")
 
 
 func _cmd_god(_a: Array) -> void:
@@ -269,6 +277,13 @@ func _cmd_god(_a: Array) -> void:
 func _cmd_noclip(_a: Array) -> void:
 	player.noclip = not player.noclip
 	_print("noclip " + ("ON" if player.noclip else "OFF"))
+
+
+func _cmd_stats(_a: Array) -> void:
+	var perf := main.get_node_or_null("Perf") as CanvasLayer
+	if perf != null:
+		perf.visible = not perf.visible
+		_print("stats " + ("ON" if perf.visible else "OFF"))
 
 
 func _cmd_quit(_a: Array) -> void:
