@@ -32,6 +32,10 @@ const STONE_DEEP := Color(0.46, 0.40, 0.35)
 ## Every arena past piece 8 is this village layout ("street", "plaza",
 ## "blocks", "terrace"). Empty: villages roll, half the arenas. For screenshots.
 @export var village_layout := ""
+## Every camp is this warren recipe (course/warren.gd: hamlet, grove, heap,
+## marsh, fort, wild), or "town" for the street villages. Empty: they roll.
+## The console's `camp` command sets it.
+@export var warren_recipe := ""
 @export var ramp_angle := 50.0
 ## Down from 42: the faces were huge next to the wizard. Closer to CS surf.
 @export var ramp_width := 28.0
@@ -938,8 +942,26 @@ func _chest(piece: Node3D, at: Vector3) -> void:
 ## through and let the weapons clear it, then drop into the next wave. Same
 ## rules as a pad -- it catches you falling, and butts the next ramp.
 func _arena(piece: Node3D, d: float) -> void:
+	# Arenas are goblin warrens (course/warren.gd), small early on -- you are
+	# not fast enough yet to hop through a big one -- and bigger, taller and
+	# more tangled the deeper you go. A fifth stay tiny patches throughout.
+	# Now and then, deeper in, a street village instead. The camp is rolled
+	# first and the pad is cut to fit it: 14 m to land on in front, a margin
+	# round the sides and back.
+	var town := warren_recipe == "town" or village_layout != "" \
+		or (warren_recipe == "" and _count > 20 and _camp_rng.randf() < 0.15)
+	var recipe := ""
+	var k := {}
+	var area := Vector2.ZERO
 	var length := 80.0
 	var width := 64.0
+	if not town:
+		recipe = warren_recipe if warren_recipe != "" else Warren.pick_recipe(_zone, _camp_rng)
+		k = Warren.roll_knobs(recipe, _camp_rng, clampf((_count - 7) / 45.0, 0.0, 1.0))
+		var ks: float = k.size
+		area = Vector2(22.0 + 38.0 * ks, 20.0 + 38.0 * ks)
+		width = maxf(area.x + 6.0, 28.0)
+		length = 14.0 + area.y + 6.0
 	var z := _end_z + 14.0
 	var top := _end_y - 24.0
 	var cx := _cx
@@ -961,9 +983,20 @@ func _arena(piece: Node3D, d: float) -> void:
 	# keeps the track it had. Drop when breaking old seeds is fine.
 	for i in mini(10 + _count / 4 + int(6.0 * d), 32) * 3:
 		_rng.randf()
-	# Half the arenas from piece 9 are a goblin village instead of a camp:
-	# streets, alleys and flat roofs to bounce across (see _village).
-	if _count > 8 and (village_layout != "" or _camp_rng.randf() < 0.5):
+	if not town:
+		var ks: float = k.size
+		var at := Vector3(cx + _camp_rng.randf_range(-0.4, 0.4) * (width - area.x), top, z + 14.0)
+		Warren.build(self, piece, at, area, recipe, _zone, k,
+			maxi(3, roundi(crowd * (0.45 + 0.55 * ks))), _camp_rng, true)
+		piece.set_meta("chest_spot", "warren")
+		piece.set_meta("warren", recipe)
+		_end_z = z + length
+		_end_y = top - 22.0
+		_prev = "pad"
+		_mark(piece, PackedVector2Array([Vector2(z, top), Vector2(z + length, top)]))
+		piece.set_meta("line", PackedVector3Array([Vector3(cx, top, z), Vector3(cx, top, z + length)]))
+		return
+	if _count > 8:
 		_village(piece, Vector3(cx, top, z), Vector2(width, length), crowd)
 		piece.set_meta("chest_spot", "village")
 		_end_z = z + length
@@ -1997,6 +2030,14 @@ func _stretch() -> float:
 ## A pad rolls one of a few camps, so they are not all the same lookout. The
 ## goblins the pad itself placed are always there; these add to them.
 func _pad_camp(piece: Node3D, at: Vector3, size: Vector2) -> void:
+	# A third of pads get a tiny warren: a few huts, a mushroom or two.
+	if warren_recipe != "town" and _camp_rng.randf() < 0.33:
+		var recipe := "hamlet" if _camp_rng.randf() < 0.6 else "grove"
+		var k := Warren.roll_knobs(recipe, _camp_rng, 0.0)
+		k.size = 0.0
+		Warren.build(self, piece, at + Vector3(0.0, 0.0, 6.0), Vector2(size.x - 6.0, size.y - 8.0),
+			recipe, _zone, k, 1, _camp_rng, false)
+		return
 	var war := _zone == "warcamp"
 	var r := _feat_rng.randf()
 	if r < (0.15 if war else 0.4):

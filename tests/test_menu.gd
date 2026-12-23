@@ -49,13 +49,12 @@ func _ready() -> void:
 	player._set_third_person(true)
 	_check("third person hides the staff", not vm.visible)
 
-	# Weapon row picks the weapon and follows key switches.
-	(menu.weapon_buttons["shotgun"] as Button).emit_signal("pressed")
-	_check("weapon button selects the shotgun", player.weapon == "shotgun")
-	player.set_weapon("staff")
+	# One way in: Play starts scored Endless. The rest is under Settings.
 	menu.open()
-	_check("weapon row follows a key switch", (menu.weapon_buttons["staff"] as Button).button_pressed)
-	menu.close()
+	menu.play_button.emit_signal("pressed")
+	_check("Play starts Endless", course.map_name() == "Endless" and main.is_arcade())
+	_check("Play closes the menu", not menu.visible and not get_tree().paused)
+	_check("weather lives under Settings", menu.rain_toggle.get_parent() == menu._settings)
 
 	print("")
 	if _failures.is_empty():

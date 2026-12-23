@@ -13,12 +13,10 @@ var main: Node
 
 var _maps: VBoxContainer
 var _settings: VBoxContainer
-## Movement tuning, always shown beside the menu: property name -> HSlider.
+## Movement tuning, under Settings: property name -> HSlider.
 var _tuning: Dictionary = {}
 var rain_toggle: CheckButton
 var console_key_button: Button
-## "staff" / "shotgun" -> its button in the weapon row.
-var weapon_buttons := {}
 
 ## The player properties the tuning panel edits, live. Edit this table to add
 ## a slider: [property, label, min, max, step, unit].
@@ -56,7 +54,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func open() -> void:
 	visible = true
-	_sync_weapon()
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -82,7 +79,7 @@ func _play_endless(arcade: bool) -> void:
 
 func _build() -> void:
 	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.55)
+	dim.color = Color(0.03, 0.02, 0.02, 0.7)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 
@@ -90,65 +87,71 @@ func _build() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
-	# Menu and tuning side by side, both visible whenever the menu is open.
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	center.add_child(row)
-
 	var panel := PanelContainer.new()
-	row.add_child(panel)
+	panel.theme = _theme()
+	center.add_child(panel)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(440, 0)
+	panel.add_child(scroll)
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(340, 0)
-	box.add_theme_constant_override("separation", 8)
-	panel.add_child(box)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 10)
+	scroll.add_child(box)
+	_box = box
+	_scroll = scroll
+	# The panel grows with what is folded open, up to most of the screen;
+	# past that it scrolls.
+	box.minimum_size_changed.connect(func() -> void:
+		scroll.custom_minimum_size.y = minf(box.get_combined_minimum_size().y,
+			get_viewport().get_visible_rect().size.y * 0.85))
 
 	var title := Label.new()
-	title.text = "MAGE SURFERS"
+	title.text = "Mage Surfers"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 28)
+	var title_font := FontVariation.new()
+	title_font.base_font = preload("res://art/fonts/GrenzeGotisch.ttf")
+	title_font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
+	title.add_theme_font_override("font", title_font)
+	title.add_theme_font_size_override("font_size", 64)
+	title.add_theme_color_override("font_color", GOLD)
 	box.add_child(title)
 
 	var hint := Label.new()
-	hint.text = "surf, shoot goblins, stay fast -- fall and you start over"
+	hint.text = "Surf down. Kill everything. Never slow down."
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.modulate.a = 0.6
 	box.add_child(hint)
+	box.add_child(_gap(6))
 
-	var play := _add_button(box, "PLAY  --  Arcade", _play_endless.bind(true))
-	play.add_theme_font_size_override("font_size", 22)
-	play.custom_minimum_size.y = 48
-	_add_button(box, "Chill Surf  --  endless, no score", _play_endless.bind(false))
-	_add_button(box, "Lobby", _play.bind(course.index_of("Lobby")))
-	_add_button(box, "Quickplay", _play.bind(course.index_of("Castle Approach")))
+	var play := _add_button(box, "PLAY", _play_endless.bind(true))
+	play.add_theme_font_size_override("font_size", 30)
+	play.custom_minimum_size.y = 64
+	play.add_theme_stylebox_override("normal", _style(GOLD.darkened(0.55), GOLD))
+	play.add_theme_stylebox_override("hover", _style(GOLD.darkened(0.35), GOLD.lightened(0.3)))
+	play_button = play
+
+	# Everything else lives under Settings, folded away.
+	_settings = _add_foldout(box, "Settings")
+	_settings.add_theme_constant_override("separation", 8)
+	_slider_row(_settings, "Volume", 0.0, 1.0, 0.05, db_to_linear(AudioServer.get_bus_volume_db(0)),
+		func(v: float) -> String: return "%d%%" % roundi(v * 100.0),
+		func(v: float) -> void: AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.0001))))
+	var player := get_tree().get_first_node_in_group("player")
+	if player != null:
+		# CS scale (0.022 degrees per count), same as the console's `sensitivity`.
+		_slider_row(_settings, "Mouse sensitivity", 0.5, 12.0, 0.1,
+			rad_to_deg(player.mouse_sensitivity) / 0.022,
+			func(v: float) -> String: return "%.1f" % v,
+			func(v: float) -> void: player.mouse_sensitivity = deg_to_rad(v * 0.022))
 
 	var atmosphere: Node = main.get_node_or_null("Atmosphere") if main != null else null
 	if atmosphere != null:
 		rain_toggle = CheckButton.new()
-		rain_toggle.text = "Weather  (rain, lightning, thunder)"
+		rain_toggle.text = "Weather on the castle top"
 		rain_toggle.button_pressed = atmosphere.rain_enabled
 		rain_toggle.toggled.connect(func(on: bool) -> void: atmosphere.rain_enabled = on)
-		box.add_child(rain_toggle)
-
-	_build_weapons(box)
-
-	# Maps and Settings fold out in place rather than swapping pages -- less
-	# state, and you can see the whole menu at once.
-	_maps = _add_foldout(box, "Maps")
-	for i in course.level_count():
-		var level_name: String = course.levels[i].resource_path.get_file().get_basename().capitalize()
-		_add_button(_maps, level_name, _play.bind(i))
-
-	_settings = _add_foldout(box, "Settings")
-	var vol_label := Label.new()
-	vol_label.text = "Volume"
-	_settings.add_child(vol_label)
-	var vol := HSlider.new()
-	vol.max_value = 1.0
-	vol.step = 0.05
-	vol.value = db_to_linear(AudioServer.get_bus_volume_db(0))
-	vol.value_changed.connect(func(v: float) -> void:
-		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.0001))))
-	_settings.add_child(vol)
+		_settings.add_child(rain_toggle)
 
 	var console: DevConsole = main.get_node_or_null("Console") if main != null else null
 	if console != null:
@@ -160,75 +163,98 @@ func _build() -> void:
 				console_key_button.text = "Console key: " + key))
 		_settings.add_child(console_key_button)
 
-	var controls := Label.new()
-	controls.text = ("WASD move   MOUSE look   SPACE jump\n"
-		+ "LMB fire   RMB fire wave   Z zoom   SHIFT slide   R checkpoint   T restart\n"
-		+ "Surf: hold ONE strafe key (A or D) and turn the mouse the same way.\n"
-		+ "Never hold W in the air.")
-	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	controls.modulate.a = 0.6
-	controls.add_theme_font_size_override("font_size", 13)
-	box.add_child(controls)
+	var tuning := _add_foldout(_settings, "Movement tuning")
+	_build_tuning(tuning)
+	# The other maps are practice and tutorials now: Endless is the game.
+	_maps = _add_foldout(_settings, "Practice maps")
+	for i in course.level_count():
+		var level_name: String = course.levels[i].resource_path.get_file().get_basename().capitalize()
+		_add_button(_maps, level_name, _play.bind(i))
 
 	_add_button(box, "Quit", get_tree().quit)
 
-	_build_tuning(row)
+	var controls := Label.new()
+	controls.text = ("WASD move   MOUSE look   SPACE jump   SHIFT slide\n"
+		+ "LMB fire   RMB fire wave   1 / 2 weapon   R checkpoint   T restart\n"
+		+ "Surf: hold one strafe key and turn the mouse the same way.")
+	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	controls.modulate.a = 0.5
+	controls.add_theme_font_size_override("font_size", 13)
+	box.add_child(_gap(4))
+	box.add_child(controls)
 
 
-## Weapon choice, one click, always visible. Keys 1 and 2 do the same in game.
-func _build_weapons(parent: Control) -> void:
-	var label := Label.new()
-	label.text = "Weapon   (keys 1 / 2 in game)"
-	label.modulate.a = 0.75
-	parent.add_child(label)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	parent.add_child(row)
-	var group := ButtonGroup.new()
-	for entry: Array in [["staff", "Staff\nlong range"], ["shotgun", "Arcane Shotgun\nclose blast"]]:
-		var b := Button.new()
-		b.text = entry[1]
-		b.toggle_mode = true
-		b.button_group = group
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y = 52
-		var w: String = entry[0]
-		b.pressed.connect(func() -> void:
-			var player := get_tree().get_first_node_in_group("player")
-			if player != null:
-				player.set_weapon(w))
-		row.add_child(b)
-		weapon_buttons[w] = b
-	_sync_weapon()
+const GOLD := Color(0.95, 0.75, 0.35)
+var play_button: Button
+var _box: VBoxContainer
+var _scroll: ScrollContainer
 
 
-func _sync_weapon() -> void:
-	var player := get_tree().get_first_node_in_group("player") if is_inside_tree() else null
-	if player == null:
-		return
-	for w: String in weapon_buttons:
-		(weapon_buttons[w] as Button).set_pressed_no_signal(w == player.weapon)
+## One look for the whole menu: a dark panel with a gold edge, flat buttons
+## that warm up on hover.
+func _theme() -> Theme:
+	var t := Theme.new()
+	t.set_stylebox("panel", "PanelContainer", _style(Color(0.08, 0.06, 0.05, 0.96), GOLD.darkened(0.3), 28))
+	t.set_stylebox("normal", "Button", _style(Color(0.16, 0.12, 0.10), Color(0.35, 0.28, 0.2)))
+	t.set_stylebox("hover", "Button", _style(Color(0.24, 0.17, 0.12), GOLD.darkened(0.2)))
+	t.set_stylebox("pressed", "Button", _style(Color(0.30, 0.21, 0.13), GOLD))
+	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	t.set_font_size("font_size", "Button", 18)
+	t.set_font_size("font_size", "Label", 16)
+	t.set_font_size("font_size", "CheckButton", 16)
+	t.set_color("font_color", "Label", Color(0.95, 0.9, 0.82))
+	t.set_color("font_color", "Button", Color(0.95, 0.9, 0.82))
+	t.set_color("font_hover_color", "Button", Color(1.0, 0.92, 0.75))
+	return t
+
+
+func _style(fill: Color, edge: Color, pad := 10) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = edge
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(6)
+	sb.set_content_margin_all(pad)
+	return sb
+
+
+func _gap(h: float) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size.y = h
+	return c
+
+
+## A label, its value on the right, and a slider under them.
+func _slider_row(parent: Control, text: String, lo: float, hi: float, step: float, value: float,
+		fmt: Callable, apply: Callable) -> HSlider:
+	var head := HBoxContainer.new()
+	parent.add_child(head)
+	var name_label := Label.new()
+	name_label.text = text
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_label)
+	var value_label := Label.new()
+	value_label.add_theme_color_override("font_color", GOLD)
+	head.add_child(value_label)
+	var slider := HSlider.new()
+	slider.min_value = lo
+	slider.max_value = hi
+	slider.step = step
+	slider.value = value
+	value_label.text = fmt.call(value)
+	slider.value_changed.connect(func(v: float) -> void:
+		apply.call(v)
+		value_label.text = fmt.call(v))
+	parent.add_child(slider)
+	return slider
 
 
 ## Movement sliders. Changes apply to the player immediately, so close the menu
 ## and ride to feel them. They last until you quit.
-func _build_tuning(parent: Control) -> void:
+func _build_tuning(box: Control) -> void:
 	var player := get_tree().get_first_node_in_group("player")
 	if player == null:
 		return
-	var panel := PanelContainer.new()
-	parent.add_child(panel)
-	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(420, 0)
-	box.add_theme_constant_override("separation", 6)
-	panel.add_child(box)
-
-	var title := Label.new()
-	title.text = "MOVEMENT TUNING"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
-	box.add_child(title)
-
 	var defaults := {}
 	for row: Array in TUNING:
 		var prop: String = row[0]

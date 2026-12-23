@@ -27,6 +27,7 @@ const COMMANDS := {
 	"reload": ["reload", "reload the current map (new seed on Endless)"],
 	"restart": ["restart", "restart the run, same seed"],
 	"seed": ["seed [n|new]", "show seed; n locks Endless to that seed, new unlocks (new track every run)"],
+	"camp": ["camp [recipe|off]", "force goblin camps: hamlet grove heap marsh fort wild town; off = random"],
 	"god": ["god", "toggle no damage"],
 	"noclip": ["noclip", "toggle flying through walls (Space up, Shift fast)"],
 	"stats": ["stats", "toggle the performance overlay (also F3)"],
@@ -267,6 +268,23 @@ func _cmd_seed(a: Array) -> void:
 		_print("seed %d%s" % [lvl.get_seed(), " (locked)" if lvl.lock_seed else ""])
 	else:
 		_print("not on Endless")
+
+
+func _cmd_camp(a: Array) -> void:
+	var lvl := course.get_child(0) if course.get_child_count() > 0 else null
+	if not lvl is SurfEndless:
+		_print("not on Endless")
+		return
+	if a.is_empty():
+		_print("camp " + (lvl.warren_recipe if lvl.warren_recipe != "" else "random"))
+		return
+	var r: String = a[0]
+	if r != "off" and r != "town" and not Warren.RECIPES.has(r):
+		_print("usage: camp [hamlet|grove|heap|marsh|fort|wild|town|off]")
+		return
+	lvl.warren_recipe = "" if r == "off" else r
+	main._start_run()
+	_print("camp " + (r if r != "off" else "random") + " -- restarted, same seed")
 
 
 func _cmd_god(_a: Array) -> void:

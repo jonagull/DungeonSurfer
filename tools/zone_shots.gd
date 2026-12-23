@@ -5,6 +5,7 @@ extends Node
 const SEED := 77777
 var _fork_prow := Vector3.ZERO
 var _town := Vector3.ZERO
+var _warrens := {}
 
 func _ready() -> void:
 	var out := OS.get_environment("OUT_DIR")
@@ -22,6 +23,7 @@ func _ready() -> void:
 	level.track_seed = SEED
 	level.lock_seed = true
 	level.village_layout = OS.get_environment("VILLAGE_LAYOUT")
+	level.warren_recipe = OS.get_environment("WARREN_RECIPE")
 	level.swarm = false
 	level.build_ahead = 9000.0
 	level._ready()
@@ -51,6 +53,22 @@ func _ready() -> void:
 					near = i
 			wanted["village"] = near
 			wanted["village_street"] = near
+	# The first warren arena, and one deep in the run (bigger, taller).
+	for piece in level.get_children():
+		if not piece.has_meta("warren") or not piece.has_node("CampWarren"):
+			continue
+		var n := int(String(piece.name).trim_prefix("Piece"))
+		var key := "warren_early" if not _warrens.has("warren_early") else ("warren_late" if n > 45 else "")
+		if key == "" or _warrens.has(key):
+			continue
+		var w := piece.get_node("CampWarren") as Node3D
+		_warrens[key] = [w.global_position, piece.get_meta("warren"), w.get_meta("size")]
+		var near := 0
+		for i in course.checkpoints.size():
+			if course.checkpoints[i].distance_to(w.global_position) < course.checkpoints[near].distance_to(w.global_position):
+				near = i
+		wanted[key] = near
+	print("warrens: ", _warrens)
 	if OS.get_environment("ONLY") != "":
 		for k in wanted.keys():
 			if not String(k).begins_with(OS.get_environment("ONLY")):
@@ -67,6 +85,10 @@ func _ready() -> void:
 			# From where you come in off the last wave, looking at the split.
 			player.global_position = _fork_prow + player.global_basis.z * 60.0 + Vector3.UP * 8.0
 			player._pitch = -0.2
+		if _warrens.has(key):
+			var size: float = _warrens[key][2]
+			player.global_position = _warrens[key][0] + player.global_basis.z * (12.0 + 20.0 * size) + Vector3.UP * (12.0 + 18.0 * size)
+			player._pitch = -0.5
 		if key == "village":
 			# From above the landing, looking down the street.
 			player.global_position = _town + player.global_basis.z * 14.0 + Vector3.UP * 22.0
