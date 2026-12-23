@@ -191,9 +191,8 @@ var _sliding := false
 var _slide_sparks: Sparks
 var _slide_kick_timer := 0.0
 var _fire_timer := 0.0
-## "staff" (long range, one bolt) or "shotgun" (close blast). Keys 1 and 2, or
-## the Esc menu.
-var weapon := "staff"
+## "sword" (key 1), "shotgun" (key 2, close blast) or "staff" (key 3, long-range bolt).
+var weapon := "sword"
 var _zooming := false
 var _hit_fx := 0.0
 var _coins := 0
@@ -301,12 +300,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("toggle_view"):
 		_set_third_person(not _third_person)
 	elif event.is_action_pressed("weapon_1"):
-		set_weapon("staff")
+		set_weapon("sword")
 	elif event.is_action_pressed("weapon_2"):
 		set_weapon("shotgun")
 	elif event is InputEventKey and event.pressed and not event.echo \
-			and (event as InputEventKey).physical_keycode == KEY_3 and Profile.rank("greatsword") > 0:
-		set_weapon("sword")
+			and (event as InputEventKey).physical_keycode == KEY_3:
+		set_weapon("staff")
 	elif event.is_action_pressed("respawn"):
 		respawn(_checkpoint)
 	elif event.is_action_pressed("restart_course"):

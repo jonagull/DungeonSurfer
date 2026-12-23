@@ -5,6 +5,7 @@ func _ready() -> void:
 	main.save_path = ""
 	add_child(main)
 	var player: SurfPlayer = main.get_node("Player")
+	player.set_weapon("staff")
 	for i in 30: await get_tree().physics_frame
 	var shots := [0]
 	get_tree().node_added.connect(func(n): if n is Fireball: shots[0] += 1)

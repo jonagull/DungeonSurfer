@@ -19,8 +19,6 @@ const UPGRADES := {
 		"cost": [1500]},
 	"relic_slot": {"name": "Relic Slot", "desc": "Carry one more relic into a run",
 		"cost": [1200, 3000]},
-	"greatsword": {"name": "Arcane Greatsword", "desc": "Key 3: cleave what you fly past, slash a crescent",
-		"cost": [2000]},
 }
 ## Relics: run items you own for good, and equip into a loadout slot. Prices in
 ## gold. Locked items (Items.UNLOCKS) cannot be bought until unlocked.

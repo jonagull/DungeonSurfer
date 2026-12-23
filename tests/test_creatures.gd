@@ -83,16 +83,14 @@ func _ready() -> void:
 	slit.die()
 	_check("wall slit shatters", slit._dying)
 
-	# Sword: locked without the unlock; slash cuts what is in front.
-	Profile.upgrades = {}
+	# Sword is the starting weapon; key 3 is the staff, key 1 back to the sword.
+	_check("sword is drawn by default", player.weapon == "sword")
 	var key := InputEventKey.new()
 	key.pressed = true
 	key.physical_keycode = KEY_3
 	player._unhandled_input(key)
-	_check("sword locked until bought", player.weapon != "sword")
-	Profile.upgrades = {"greatsword": 1}
-	player._unhandled_input(key)
-	_check("key 3 draws the sword once bought", player.weapon == "sword")
+	_check("key 3 draws the staff", player.weapon == "staff")
+	player.set_weapon("sword")
 	player.global_position = here
 	player.velocity = Vector3.ZERO
 	var target: GoblinArcher = load("res://blocks/goblin_archer.tscn").instantiate()
@@ -109,7 +107,6 @@ func _ready() -> void:
 	player._cleave()
 	_check("flying past cleaves", passer._dying)
 	player.set_weapon("staff")
-	Profile.upgrades = {}
 
 	print("")
 	if _failures.is_empty():

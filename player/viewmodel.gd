@@ -37,7 +37,7 @@ extends Node3D
 var _player: SurfPlayer
 var _camera: Camera3D
 var _rest := {}
-var _weapon := "staff"
+var _weapon := "sword"
 var _rig: Node3D
 var _glow: OmniLight3D
 var _sway := Vector2.ZERO
