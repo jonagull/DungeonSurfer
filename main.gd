@@ -100,6 +100,7 @@ func _ready() -> void:
 	add_child(perf)
 	var shop := Shop.new()
 	shop.name = "Shop"
+	shop.closed.connect(_on_shop_closed)
 	add_child(shop)
 	var menu := preload("res://ui/menu.gd").new()
 	menu.name = "Menu"
@@ -236,6 +237,17 @@ func _apply_loadout() -> void:
 	if Profile.rank("head_start") > 0:
 		var ids := Arsenal.WEAPONS.keys()
 		_player.arsenal().take({"kind": "weapon", "id": ids[randi() % ids.size()]})
+
+
+## Shopping in the guild yard before you set off: relics just equipped come
+## with you on this run. ponytail: re-adds the relics only; upgrades like
+## Vitality land on the next run.
+func _on_shop_closed() -> void:
+	if _course.map_name() != "Endless" or _player.get_kills() > 0:
+		return
+	_player.inventory().reset()
+	for id: String in Profile.loadout:
+		_player.inventory().add(id)
 
 
 ## Quitting (window, menu or console) banks the run so far.

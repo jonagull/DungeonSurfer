@@ -1,6 +1,8 @@
 extends CanvasLayer
 class_name Shop
 
+signal closed
+
 ## Grimwald's shop, opened by talking to him in the Lobby. Spends the gold you
 ## banked from runs (player/profile.gd) on permanent upgrades and relics, and
 ## sets the relic loadout you carry into Endless. E or Esc closes it.
@@ -81,6 +83,7 @@ func close() -> void:
 	visible = false
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	closed.emit()
 
 
 ## Rebuilt from the profile after every purchase: simple, and always right.

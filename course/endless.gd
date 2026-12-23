@@ -1935,6 +1935,7 @@ func _castle(px: float, top: float) -> void:
 	castle.add_child(brief)
 	# The run board, on the wall to your left as you spawn (+X: you face +Z).
 	castle.add_child(_run_board(Vector3(px + 9.85, top, -16.0)))
+	castle.add_child(Guild.build(self, px, top))
 	show_stats(_board_text)
 
 
