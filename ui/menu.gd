@@ -178,7 +178,7 @@ func _build() -> void:
 
 	var controls := Label.new()
 	controls.text = ("WASD move   MOUSE look   SPACE jump   SHIFT slide\n"
-		+ "LMB fire   RMB fire wave   1 / 2 weapon   R checkpoint   T restart\n"
+		+ "LMB fire   RMB fire wave   1 / 2 / 3 weapon   R checkpoint   T restart\n"
 		+ "Surf: hold one strafe key and turn the mouse the same way.")
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	controls.modulate.a = 0.5

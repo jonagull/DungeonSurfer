@@ -49,6 +49,8 @@ var _tilt := 0.0
 var _glow_mat: StandardMaterial3D
 ## The double barrel, model and animation (player/double_barrel.gd).
 var _db: DoubleBarrel
+var _slash_side := 1.0
+var _rune_mat: StandardMaterial3D
 
 
 func _ready() -> void:
@@ -58,6 +60,7 @@ func _ready() -> void:
 	_glow_mat = (_crystal.material_override as StandardMaterial3D).duplicate()
 	_crystal.material_override = _glow_mat
 	_build_shotgun()
+	_build_sword()
 	set_weapon(_weapon)
 
 
@@ -72,6 +75,12 @@ func set_weapon(w: String) -> void:
 	_kick = 0.0
 	if w == "shotgun" and _db != null:
 		_db.reset()
+
+
+## The sword swings: a big sideways sweep, then back to guard.
+func slash() -> void:
+	_kick = 1.0
+	_slash_side = -_slash_side
 
 
 ## Recoil when a staff bolt leaves.
@@ -196,6 +205,15 @@ func _process(delta: float) -> void:
 	var b := rest.basis \
 		.rotated(Vector3.FORWARD, _tilt + _sway.x * 2.0) \
 		.rotated(Vector3.RIGHT, pitch_kick + _sway.y * 1.5)
+	if _weapon == "sword":
+		# A slash: the blade sweeps across the screen, alternating sides.
+		var sweep := sin(_kick * PI) * 1.4 * _slash_side
+		b = rest.basis.rotated(Vector3.FORWARD, _tilt + _sway.x * 2.0 + sweep) \
+			.rotated(Vector3.UP, sweep * 0.6).rotated(Vector3.RIGHT, _sway.y * 1.5 - 0.5 * _kick)
+		offset.x += -0.25 * sin(_kick * PI) * _slash_side
+		if _rune_mat != null:
+			# Runes burn brighter with your flow.
+			_rune_mat.emission_energy_multiplier = 1.5 + 4.0 * t + 6.0 * _kick
 	_rig.transform = Transform3D(b, rest.origin + offset)
 
 	# Keep the same size on screen as the speed FOV widens.
@@ -206,3 +224,44 @@ func _process(delta: float) -> void:
 	# Crystal flares on a cast and glows brighter the faster you go.
 	_glow_mat.emission_energy_multiplier = 2.0 + 1.5 * t + 6.0 * _kick
 	_glow.light_energy = 0.5 + 0.6 * t + 3.0 * _kick
+
+
+## The Arcane Greatsword: a pale blade with violet runes, gold crossguard,
+## wrapped grip. Built here rather than in the scene, like the shotgun.
+func _build_sword() -> void:
+	var rig := Node3D.new()
+	rig.name = "SwordRig"
+	rig.transform = Transform3D(Basis.from_euler(Vector3(0.35, 0.3, -0.6)).scaled(Vector3.ONE * 0.62),
+		Vector3(0.46, -0.44, -0.8))
+	add_child(rig)
+	var blade := _part_mat(Color(0.93, 0.89, 1.0), 2, 0.6)
+	var edge := _part_mat(Color(0.82, 0.74, 0.96), 2, 0.4)
+	var gold := _part_mat(Color(0.95, 0.75, 0.35), 3)
+	var grip := _part_mat(Color(0.27, 0.2, 0.12), 3)
+	_rune_mat = _part_mat(Color(0.7, 0.5, 0.95), 3, 2.0)
+	_part(rig, _box(Vector3(0.07, 1.25, 0.018)), blade, Vector3(0, 0.75, 0))
+	_part(rig, _box(Vector3(0.02, 1.25, 0.024)), edge, Vector3(0.03, 0.75, 0))
+	var tip := CylinderMesh.new()
+	tip.top_radius = 0.0
+	tip.bottom_radius = 0.05
+	tip.height = 0.16
+	tip.radial_segments = 4
+	_part(rig, tip, blade, Vector3(0, 1.45, 0))
+	for i in 4:
+		_part(rig, _box(Vector3(0.022, 0.08, 0.026)), _rune_mat, Vector3(0, 0.3 + i * 0.28, 0))
+	_part(rig, _box(Vector3(0.36, 0.05, 0.06)), gold, Vector3(0, 0.12, 0))
+	_part(rig, _tube(0.03, 0.26), grip, Vector3(0, -0.04, 0))
+	var pommel := SphereMesh.new()
+	pommel.radius = 0.045
+	pommel.height = 0.09
+	_part(rig, pommel, gold, Vector3(0, -0.2, 0))
+	var glow := OmniLight3D.new()
+	glow.light_color = Color(0.7, 0.5, 1.0)
+	glow.light_energy = 0.6
+	glow.omni_range = 2.5
+	glow.position = Vector3(0, 0.8, 0)
+	rig.add_child(glow)
+	_rigs["sword"] = rig
+	_rest["sword"] = rig.transform
+	_glows["sword"] = glow
+	rig.visible = false

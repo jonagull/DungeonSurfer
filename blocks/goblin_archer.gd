@@ -35,6 +35,11 @@ const ARROW := preload("res://blocks/arrow.tscn")
 @export var roam := Vector2.ZERO
 @export var roam_speed := 11.0
 
+## Shieldbearer: a tower shield held toward where it faces (-Z). Hits from the
+## front glance off; get past it and shoot it from the side or behind. It does
+## not turn (turn_speed is ignored), so the shield stays toward the oncoming.
+@export var shielded := false
+
 ## Crypt skeletons: a hit knocks it down, and it stands back up after
 ## `rise_after` seconds unless you hit the pile again.
 @export var undead := false
@@ -85,7 +90,8 @@ func _physics_process(delta: float) -> void:
 	if roam != Vector2.ZERO:
 		_roam(delta)
 
-	_face(to_player, delta)
+	if not shielded:
+		_face(to_player, delta)
 	_cooldown -= delta
 	if _cooldown <= 0.0:
 		_cooldown = fire_interval
@@ -136,6 +142,15 @@ func _spawn_host() -> Node:
 func die() -> void:
 	if _dying:
 		return
+	if shielded and _player != null:
+		var to := _player.global_position - global_position
+		to.y = 0.0
+		if to.length() > 0.1 and (-global_basis.z).dot(to.normalized()) > 0.25:
+			# Clank: off the shield.
+			Sparks.burst(self, global_position + Vector3(0, 1.0, 0) - global_basis.z * 0.8,
+				Color(0.85, 0.85, 0.9), 8, 7.0, 0.7, 0.3)
+			Sfx.play(self, "smack", -6.0, randf_range(1.8, 2.1))
+			return
 	if undead and not _down:
 		_collapse()
 		return
@@ -210,8 +225,13 @@ func _rebuild() -> void:
 	shape.position = Vector3(0.0, 0.8, 0.0)
 	add_child(shape)
 
+	if undead:
+		_build_skeleton()
+		return
 	_part(_capsule(0.42, 1.0), Vector3(0, 0.62, 0), cloth)          # body
 	_part(_sphere(), Vector3(0, 1.32, 0), skin, 0.52)               # head
+	if shielded:
+		_build_shield()
 	for side: float in [-1.0, 1.0]:                                 # ears
 		_part(_cone(0.14, 0.42), Vector3(side * 0.26, 1.38, 0), skin, 0.0,
 			Vector3(0, 0, side * deg_to_rad(70.0)))
@@ -331,3 +351,66 @@ func _collapse() -> void:
 		var up := create_tween()
 		up.tween_property(self, "scale", _base_scale, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		up.tween_callback(func() -> void: _down = false))
+
+
+## A tall iron-rimmed shield with a skull boss, out front (-Z), and a spiked
+## helm. The shield's back is to the goblin, so from behind you see him.
+func _build_shield() -> void:
+	var wood := Color(0.42, 0.16, 0.12)
+	var iron := Color(0.54, 0.56, 0.6)
+	var board := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = Vector3(1.15, 1.7, 0.12)
+	board.mesh = b
+	board.position = Vector3(0, 0.85, -0.62)
+	board.material_override = _mat(wood)
+	add_child(board)
+	for y: float in [0.05, 1.65]:
+		_part(_box(Vector3(1.25, 0.1, 0.16)), Vector3(0, y, -0.62), iron)
+	for x: float in [-0.6, 0.6]:
+		_part(_box(Vector3(0.1, 1.7, 0.16)), Vector3(x, 0.85, -0.62), iron)
+	_part(_sphere(), Vector3(0, 1.0, -0.7), Color(0.85, 0.82, 0.72), 0.32)
+	_part(_cone(0.3, 0.3), Vector3(0, 1.62, 0), iron)
+	_part(_cone(0.07, 0.4), Vector3(0, 1.9, 0), iron)
+
+
+## Crypt archer: a skull with green eye-lights, a ribcage, bone limbs.
+func _build_skeleton() -> void:
+	var bone := skin
+	_part(_sphere(), Vector3(0, 1.42, 0), bone, 0.46)                       # skull
+	_part(_box(Vector3(0.26, 0.1, 0.22)), Vector3(0, 1.2, -0.04), bone)      # jaw
+	var eye := StandardMaterial3D.new()
+	eye.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	eye.albedo_color = Color(0.55, 1.0, 0.6)
+	for side: float in [-1.0, 1.0]:
+		var e := MeshInstance3D.new()
+		e.mesh = _sphere()
+		e.scale = Vector3.ONE * 0.08
+		e.position = Vector3(side * 0.09, 1.44, -0.2)
+		e.material_override = eye
+		add_child(e)
+	_part(_box(Vector3(0.07, 0.6, 0.07)), Vector3(0, 0.9, 0), bone)        # spine
+	for i in 4:                                                             # ribs
+		_part(_box(Vector3(0.42 - i * 0.05, 0.05, 0.26)), Vector3(0, 1.08 - i * 0.11, 0), bone)
+	_part(_box(Vector3(0.36, 0.1, 0.2)), Vector3(0, 0.58, 0), bone)         # pelvis
+	for side: float in [-1.0, 1.0]:
+		_part(_box(Vector3(0.06, 0.56, 0.06)), Vector3(side * 0.12, 0.28, 0), bone)
+	_part(_box(Vector3(0.06, 0.5, 0.06)), Vector3(-0.3, 0.95, -0.12), bone, 0.0,
+		Vector3(deg_to_rad(-40.0), 0, deg_to_rad(20.0)))
+	_part(_box(Vector3(0.06, 0.45, 0.06)), Vector3(0.28, 0.95, 0.02), bone, 0.0,
+		Vector3(0, 0, deg_to_rad(-30.0)))
+	_part(_torus(0.42, 0.04), Vector3(-0.40, 1.05, -0.30), Color(0.3, 0.26, 0.2),
+		0.0, Vector3(deg_to_rad(90.0), 0, 0))
+
+
+func _box(size: Vector3) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = size
+	return b
+
+
+func _mat(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.9
+	return m

@@ -30,13 +30,32 @@ func _ready() -> void:
 		w.global_position = w.home
 		w.set_physics_process(false)
 		w.look_at(eye, Vector3.UP)
+	# Ground row: shieldbearer, brute, skeleton, a wall slit on a slab.
+	var sb: GoblinArcher = load("res://blocks/goblin_archer.tscn").instantiate()
+	sb.shielded = true
+	sb.fire_range = 0.0
+	host.add_child(sb)
+	sb.global_position = eye + fwd * 9.0 - right * 3.5 + Vector3.DOWN * 3.2
+	sb.look_at(sb.global_position - fwd, Vector3.UP)
+	sb.rotate_y(PI)
+	var brute := Brute.new()
+	brute.slam_range = 0.0
+	host.add_child(brute)
+	brute.global_position = eye + fwd * 13.0 + Vector3.DOWN * 3.2
+	brute.rotation.y = player.rotation.y
+	var slit := WallSlit.new()
+	slit.fire_range = 0.0
+	host.add_child(slit)
+	slit.global_position = eye + fwd * 14.0 - right * 9.0 + Vector3.UP * 1.0
+	slit.look_at(slit.global_position - fwd, Vector3.UP)
+	player.set_weapon("sword")
 	var skel: GoblinArcher = load("res://blocks/goblin_archer.tscn").instantiate()
 	skel.undead = true
 	skel.skin = Color(0.86, 0.83, 0.74)
 	skel.cloth = Color(0.22, 0.22, 0.25)
 	skel.fire_range = 0.0
 	host.add_child(skel)
-	skel.global_position = eye + fwd * 6.0 + right * 3.5 + Vector3.DOWN * 3.0
+	skel.global_position = eye + fwd * 8.0 + right * 4.0 + Vector3.DOWN * 3.2
 	for t in 60:
 		await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png(out.path_join("creatures.png"))

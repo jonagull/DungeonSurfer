@@ -326,6 +326,8 @@ func _extend(to_z: float, budget := 1 << 30) -> void:
 		# drifting sideways and could miss a pad in the middle.
 		_zone = Zones.at(_seed, _count)
 		piece.set_meta("zone", _zone)
+		# Before building: the canyon job can run straight away and reads it.
+		piece.set_meta("depth", Zones.depth(_count))
 		var arena_odds: float = Zones.get_value(_zone, "arena_odds", 0.5)
 		# The Warchief holds the end of every Warcamp.
 		if _zone == "warcamp" and Zones.step(_count) >= Zones.LENGTH - 6 and _prev == "both" \
@@ -349,7 +351,6 @@ func _extend(to_z: float, budget := 1 << 30) -> void:
 			_wave(piece, d)
 		if _zone == "crypt":
 			_raise_dead(piece)
-		piece.set_meta("depth", Zones.depth(_count))
 		_toughen(piece, Zones.grunt_hp(Zones.depth(_count)))
 		piece.set_meta("end_z", _end_z)
 		_pieces.append(piece)
@@ -437,6 +438,10 @@ func _start_pad() -> void:
 
 
 func _wave(piece: Node3D, d: float) -> void:
+	# Depth 3+: now and then a shieldbearer on a platform in the gap you fly
+	# across from the last wave to this one.
+	if _prev != "pad" and Zones.depth(_count) >= 3 and _feat_rng.randf() < 0.3:
+		_shieldbearer(piece, Vector3(_cx + (7.0 if _feat_rng.randf() < 0.5 else -7.0), _end_y - 7.0, _end_z + 9.0))
 	var z := _end_z if _prev == "pad" else _end_z + 18.0
 	var y := _end_y if _prev == "pad" else _end_y - _rng.randf_range(14.0, 20.0)
 	var shape := _shape(d)
@@ -526,6 +531,19 @@ func _wave(piece: Node3D, d: float) -> void:
 		pillars = EndlessDressing.slalom(piece, _slalom_rng, ramps, length, avoid,
 			_rock_tint(y).darkened(0.1), ramp_angle, ceilings)
 		piece.set_meta("slalom", pillars.size())
+		# Depth 2+: an archer in a niche cut into one of the pillars.
+		if not pillars.is_empty() and Zones.depth(_count) >= 2 and _feat_rng.randf() < 0.85:
+			_alcove(piece, pillars[_feat_rng.randi() % pillars.size()], cx)
+	# Ice and Crypt: things crawling up the faces toward your line.
+	if (_zone == "ice" or _zone == "crypt") and _feat_rng.randf() < 0.45:
+		for i in 1 + _feat_rng.randi() % 2:
+			var crawler := FaceCrawler.new()
+			crawler.ramp = ramps[_feat_rng.randi() % ramps.size()]
+			crawler.along = _feat_rng.randf_range(0.25, 0.7) * length
+			crawler.up = 2.0
+			crawler.bone = _zone == "crypt"
+			crawler.hp = Zones.grunt_hp(Zones.depth(_count))
+			piece.add_child(crawler)
 	# A chest on the ramp face, mid-height, where you ride. The first comes
 	# early so a run shows what they are.
 	# Rare early: the first is guaranteed only by wave 6, then 1 in 14.
@@ -648,6 +666,8 @@ func _pad(piece: Node3D) -> void:
 	if _count > 6 and _loot_rng.randf() < 0.25:
 		_chest(piece, Vector3(cx + _loot_rng.randf_range(-6.0, 6.0), top, z + length * 0.5))
 	_pad_camp(piece, Vector3(cx, top, z), Vector2(width, length))
+	if Zones.depth(_count) >= 4 and _feat_rng.randf() < 0.4:
+		_brute(piece, Vector3(cx + _feat_rng.randf_range(-5.0, 5.0), top, z + length - 7.0))
 	# A boulder or two to step round. The middle lane stays open: the next
 	# ramp butts the far end, and that is the way out.
 	if _count > 3:
@@ -991,6 +1011,7 @@ func _arena(piece: Node3D, d: float) -> void:
 		Warren.build(self, piece, at, area, recipe, _zone, k,
 			maxi(3, roundi(crowd * (0.45 + 0.55 * ks))), _camp_rng, true)
 		piece.set_meta("chest_spot", "warren")
+		_arena_brutes(piece, cx, top, z, width)
 		piece.set_meta("warren", recipe)
 		_end_z = z + length
 		_end_y = top - 22.0
@@ -1001,6 +1022,7 @@ func _arena(piece: Node3D, d: float) -> void:
 	if _count > 8:
 		_village(piece, Vector3(cx, top, z), Vector2(width, length), crowd)
 		piece.set_meta("chest_spot", "village")
+		_arena_brutes(piece, cx, top, z, width)
 		_end_z = z + length
 		_end_y = top - 22.0
 		_prev = "pad"
@@ -1014,6 +1036,7 @@ func _arena(piece: Node3D, d: float) -> void:
 			z + _camp_rng.randf_range(14.0, length - 4.0))
 		piece.add_child(goblin)
 	_camp(piece, Vector3(cx, top, z), Vector2(width, length), true)
+	_arena_brutes(piece, cx, top, z + length * 0.6 - 8.0, width)
 	var spots := ["back", "cover", "ledge", "ring", "roof"]
 	var spot: String = spots[_loot_rng.randi() % spots.size()]
 	var front := Vector3(cx, top, z)
@@ -1707,7 +1730,9 @@ func centre_at(tz: float) -> Array:
 ## Tall stone walls outboard of each wall's outer rim. Scenery only -- no
 ## collision -- so they can never be the invisible wall that ends a run; they
 ## close the world in and give you something rushing past.
-func _canyon(piece: Node3D, ramps: Array[SurfRamp], length: float, depth: float, zone := "dungeon") -> void:
+## `clear_of`: ramps the roof must clear as well (a fork's inner lanes).
+func _canyon(piece: Node3D, ramps: Array[SurfRamp], length: float, depth: float, zone := "dungeon",
+		clear_of: Array[SurfRamp] = []) -> void:
 	if not canyon_walls:
 		return
 	var mat := Cobble.material(Zones.get_value(zone, "wall",
@@ -1761,9 +1786,21 @@ func _canyon(piece: Node3D, ramps: Array[SurfRamp], length: float, depth: float,
 				# its outer rim is the bottom, which is what used to put the
 				# roof into the ridge). Sampled at both ends and the middle.
 				var top := -INF
-				for r in ramps:
+				for r in ramps + clear_of:
 					for k in 7:
 						top = maxf(top, r.edge_point(lerpf(along - 4.0, to + 4.0, k / 6.0)).y)
+				# On a bend the slab, square to the curve, also reaches over
+				# stretches of the wave well before or after its own: clear
+				# every edge that falls inside its z span too.
+				var z_lo := minf(a.z, b.z) - 6.0
+				var z_hi := maxf(a.z, b.z) + 6.0
+				for r in ramps + clear_of:
+					var t := 0.0
+					while t <= length:
+						var e: Vector3 = r.edge_point(t)
+						if e.z > z_lo and e.z < z_hi:
+							top = maxf(top, e.y)
+						t += 4.0
 				roof.position = c + out * (span * 0.5)
 				roof.position.y = top + roof_up + 2.0
 				roof.set_meta("roof", true)
@@ -1802,6 +1839,15 @@ func _canyon(piece: Node3D, ramps: Array[SurfRamp], length: float, depth: float,
 					banner.position = face + Vector3.UP * 17.0
 					piece.add_child(banner)
 				ZoneDressing.segment(piece, zone, seg, face, out, run.normalized(), c, roof_y)
+				# Depth 4+: an arrow slit in the wall now and then.
+				if int(piece.get_meta("depth", 1)) >= 4 and (seg * 7 + int(face.z)) % 12 == 0:
+					var slit := WallSlit.new()
+					slit.position = face + Vector3.UP * 13.0
+					slit.basis = Basis.looking_at(-out, Vector3.UP)
+					piece.add_child(slit)
+				# Depth 2+: an archer in a niche cut into the wall.
+				elif int(piece.get_meta("depth", 1)) >= 2 and (seg * 5 + int(face.z)) % 17 == 4:
+					_wall_alcove(piece, face, out)
 			along = to
 	if roof_line.size() > 1:
 		var pts := Array(roof_line)
@@ -2241,7 +2287,7 @@ func _fork(piece: Node3D, d: float) -> void:
 	var outer: Array[SurfRamp] = [safe_out, peril_out]
 	var all: Array[SurfRamp] = [safe_out, safe_in, peril_in, peril_out]
 	var depth := depth_at(y)
-	_later(piece, _canyon.bind(piece, outer, length, depth, _zone))
+	_later(piece, _canyon.bind(piece, outer, length, depth, _zone, all))
 	_later(piece, _torches.bind(piece, outer, length, depth, _zone))
 
 	# Both lanes end at the same height; one wide pad catches them.
@@ -2522,3 +2568,107 @@ func _toughen(piece: Node3D, hp: int) -> void:
 		if goblin.boss_name == "":
 			goblin.health = hp
 			goblin._max_health = hp
+
+
+## A shieldbearer on a little floating platform, shield toward the oncoming
+## rider (-Z in track space). Get past him, then hit him from behind.
+func _shieldbearer(piece: Node3D, at: Vector3) -> void:
+	var deck := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(5.0, 0.8, 5.0)
+	deck.mesh = box
+	deck.material_override = _flat(Color(0.36, 0.27, 0.18))
+	deck.position = at - Vector3.UP * 0.4
+	piece.add_child(deck)
+	for side: float in [-1.0, 1.0]:
+		var chain := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.08
+		cyl.bottom_radius = 0.08
+		cyl.height = 30.0
+		chain.mesh = cyl
+		chain.material_override = _flat(Color(0.3, 0.3, 0.33))
+		chain.position = at + Vector3(side * 2.2, 15.0, 0.0)
+		piece.add_child(chain)
+	var g: GoblinArcher = GOBLIN.instantiate()
+	g.shielded = true
+	g.fire_interval = 2.6
+	g.position = at
+	piece.add_child(g)
+
+
+## An archer in a niche cut into a slalom pillar, facing the channel.
+func _alcove(piece: Node3D, at: Vector3, cx: float) -> void:
+	var r := 4.0
+	for n in piece.get_children():
+		if n.is_in_group("slalom_pillar") and Vector2(n.position.x - at.x, n.position.z - at.z).length() < 0.5:
+			r = float(n.get_meta("radius", 4.0))
+	var inward := Vector3(cx - at.x, 0.0, 0.0)
+	inward = inward.normalized() if inward.length() > 0.1 else Vector3.RIGHT
+	var spot := at + inward * (r + 0.4) + Vector3.UP * 7.0
+	var niche := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(2.6, 3.6, 2.6)
+	niche.mesh = box
+	niche.material_override = _flat(Color(0.06, 0.05, 0.07))
+	niche.position = at + inward * (r - 0.9) + Vector3.UP * 8.6
+	piece.add_child(niche)
+	var ledge := MeshInstance3D.new()
+	var lb := BoxMesh.new()
+	lb.size = Vector3(2.4, 0.4, 2.4)
+	ledge.mesh = lb
+	ledge.material_override = _flat(_rock_tint(at.y).darkened(0.2))
+	ledge.position = spot - Vector3.UP * 0.2
+	piece.add_child(ledge)
+	var g: GoblinArcher = GOBLIN.instantiate()
+	g.position = spot
+	g.fire_interval = 2.2
+	piece.add_child(g)
+
+
+## A brute, tougher the deeper you are.
+func _brute(piece: Node3D, at: Vector3) -> void:
+	var b := Brute.new()
+	b.position = at
+	b.health = 3 + Zones.depth(_count)
+	piece.add_child(b)
+
+
+## Depth 4+: brutes hold an arena's front corners, two from Depth 6.
+func _arena_brutes(piece: Node3D, cx: float, top: float, z: float, width: float) -> void:
+	if Zones.depth(_count) < 4:
+		return
+	for i in (2 if Zones.depth(_count) >= 6 else 1):
+		_brute(piece, Vector3(cx + (i * 2 - 1) * width * 0.35, top, z + 8.0))
+
+
+## An archer in a niche in the canyon wall, on a ledge, facing the channel.
+func _wall_alcove(piece: Node3D, face: Vector3, out: Vector3) -> void:
+	var niche := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(3.0, 4.0, 3.0)
+	niche.mesh = box
+	niche.material_override = _flat(Color(0.06, 0.05, 0.07))
+	niche.position = face + out * 1.0 + Vector3.UP * 13.6
+	niche.basis = Basis.looking_at(-out, Vector3.UP)
+	piece.add_child(niche)
+	var ledge := MeshInstance3D.new()
+	var lb := BoxMesh.new()
+	lb.size = Vector3(3.2, 0.4, 2.2)
+	ledge.mesh = lb
+	ledge.material_override = _flat(Color(0.25, 0.22, 0.2))
+	ledge.position = face - out * 0.8 + Vector3.UP * 11.8
+	ledge.basis = niche.basis
+	piece.add_child(ledge)
+	var g: GoblinArcher = GOBLIN.instantiate()
+	g.position = face - out * 0.6 + Vector3.UP * 12.0
+	g.fire_interval = 2.2
+	# Built after the piece's toughen and crypt passes ran: do both here.
+	var hp := Zones.grunt_hp(int(piece.get_meta("depth", 1)))
+	g.health = hp
+	if piece.get_meta("zone", "") == "crypt":
+		g.undead = true
+		g.skin = Color(0.86, 0.83, 0.74)
+		g.cloth = Color(0.22, 0.22, 0.25)
+	piece.add_child(g)
+	g._max_health = hp

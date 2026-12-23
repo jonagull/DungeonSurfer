@@ -69,9 +69,9 @@ const NATIVE := {"forge": "imp", "ice": "wraith", "crypt": "vulture", "warcamp":
 
 func _zone_pack(at: Array, tz: float, level: Node, size: int) -> void:
 	var zone: String = level.zone_at_z(tz) if level.has_method("zone_at_z") else "dungeon"
-	if zone == "dungeon":
-		if randf() < 0.4:
-			_pack(at, tz, "bat", size + 3)
+	if zone == "dungeon" or (zone == "crypt" and randf() < 0.3):
+		if randf() < 0.45:
+			_pack(at, tz, "bat", size + 3, true)
 		else:
 			_pack(at, tz, "wisp", size)
 		return
@@ -100,7 +100,7 @@ func _loot_goblin(tz: float) -> void:
 
 ## A pack hung over the track: spread across it and a little along it, each
 ## patrolling across the track from its own spot, out of step with the rest.
-func _pack(at: Array, tz: float, kind: String, count: int) -> void:
+func _pack(at: Array, tz: float, kind: String, count: int, hang := false) -> void:
 	var centre: Vector3 = at[0]
 	var across: Vector3 = at[1]
 	var level := get_parent()
@@ -116,5 +116,11 @@ func _pack(at: Array, tz: float, kind: String, count: int) -> void:
 			+ Vector3.UP * randf_range(12.0, 24.0) \
 			+ Vector3(across.z, 0.0, -across.x) * randf_range(-10.0, 10.0)
 		w.set_meta("tz", tz)
+		# Bats roost under the vault and drop as you pass beneath.
+		if hang and level.has_method("ceiling_height"):
+			var roof: float = level.ceiling_height(w.home)
+			if roof < INF:
+				w.home.y = roof - 1.2
+				w.hanging = true
 		add_child(w)
 		w.global_position = w.home

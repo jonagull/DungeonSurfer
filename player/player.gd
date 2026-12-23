@@ -22,6 +22,13 @@ var god := false
 var noclip := false
 ## Seconds left of a frost wraith's chill: half air-strafe gain.
 var _chill := 0.0
+## Arcane Greatsword (shop unlock, key 3): seconds between slashes, the
+## crescent's reach, and the pass-through cleave's reach at a standstill
+## (it grows with speed).
+@export var sword_cooldown := 0.42
+@export var slash_reach := 22.0
+@export var cleave_reach := 3.5
+var _cleaved := {}
 var _since_hit := 99.0
 ## Phoenix Feathers spent this run.
 var _phoenix_used := 0
@@ -297,6 +304,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_weapon("staff")
 	elif event.is_action_pressed("weapon_2"):
 		set_weapon("shotgun")
+	elif event is InputEventKey and event.pressed and not event.echo \
+			and (event as InputEventKey).physical_keycode == KEY_3 and Profile.rank("greatsword") > 0:
+		set_weapon("sword")
 	elif event.is_action_pressed("respawn"):
 		respawn(_checkpoint)
 	elif event.is_action_pressed("restart_course"):
@@ -305,6 +315,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	_chill = maxf(_chill - delta, 0.0)
+	if weapon == "sword":
+		_cleave()
 	if noclip:
 		_noclip_move(delta)
 		return
@@ -792,6 +804,8 @@ func set_weapon(w: String) -> void:
 
 
 func _weapon_cooldown() -> float:
+	if weapon == "sword":
+		return sword_cooldown * fire_rate_scale()
 	if weapon == "shotgun":
 		return shotgun_refire if _shells > 0 else shotgun_reload * fire_rate_scale()
 	return fireball_cooldown * fire_rate_scale()
@@ -806,6 +820,10 @@ func _apply_bolt_items(bolt: Fireball) -> void:
 
 
 func _shoot_fireball() -> void:
+	if weapon == "sword":
+		_fire_timer = _weapon_cooldown()
+		_slash()
+		return
 	if weapon == "shotgun" and _shells <= 0:
 		return
 	if weapon == "shotgun":
@@ -1188,3 +1206,84 @@ func get_best_speed() -> float:
 
 func get_checkpoint() -> int:
 	return _checkpoint
+
+
+## Left click with the sword: a crescent of violet light sweeps out ahead and
+## cuts everything in a wide cone, runes included.
+func _slash() -> void:
+	var look := -_camera.global_basis.z
+	var eye := _cam_pivot.global_position
+	var cut := 0
+	for group: String in ["enemies", "rune_targets"]:
+		for node in get_tree().get_nodes_in_group(group):
+			var e := node as Node3D
+			if e == null or not is_instance_valid(e) or not e.has_method("die"):
+				continue
+			var to := e.global_position + Vector3.UP * 0.9 - eye
+			if to.length() < slash_reach and look.dot(to.normalized()) > 0.6:
+				e.die()
+				cut += 1
+	if cut > 0:
+		_hit_marker = true
+		shake(0.15)
+	Sfx.play(self, "fireball", -6.0, randf_range(1.6, 1.8))
+	Sfx.play(self, "zap", -6.0, randf_range(0.7, 0.8))
+	if _viewmodel.visible:
+		_viewmodel.slash()
+	_crescent(eye + look * 1.5, look)
+
+
+## The visible crescent: a thin glowing ring, flattened and flung forward.
+func _crescent(at: Vector3, dir: Vector3) -> void:
+	var host := get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+	var arc := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.92
+	torus.outer_radius = 1.0
+	torus.rings = 24
+	arc.mesh = torus
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.8, 0.6, 1.0, 0.85)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	arc.material_override = m
+	arc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	host.add_child(arc)
+	arc.global_position = at
+	arc.look_at(at + dir, Vector3.UP)
+	arc.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+	arc.scale = Vector3(2.0, 0.4, 0.6)
+	var tw := arc.create_tween().set_parallel(true)
+	tw.tween_property(arc, "global_position", at + dir * slash_reach * 0.8, 0.25)
+	tw.tween_property(arc, "scale", Vector3(7.0, 0.4, 1.6), 0.25)
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.25)
+	tw.chain().tween_callback(arc.queue_free)
+
+
+## Holding the sword, you are the blade: anything you fly through is cut.
+## Reach grows with speed, and each enemy is cut at most every quarter second.
+func _cleave() -> void:
+	var speed := get_horizontal_speed()
+	if speed < 12.0:
+		return
+	var reach := cleave_reach + speed * 0.04
+	var now := Time.get_ticks_msec()
+	if _cleaved.size() > 256:
+		_cleaved.clear()
+	for node in get_tree().get_nodes_in_group("enemies"):
+		var e := node as Node3D
+		if e == null or not is_instance_valid(e) or not e.has_method("die"):
+			continue
+		if (e.global_position + Vector3.UP * 0.9).distance_to(global_position + Vector3.UP * 0.9) > reach:
+			continue
+		var id := e.get_instance_id()
+		if now - int(_cleaved.get(id, -1000)) < 250:
+			continue
+		_cleaved[id] = now
+		e.die()
+		_hit_marker = true
+		Sparks.burst(self, e.global_position + Vector3.UP, Color(0.8, 0.6, 1.0), 10, 8.0, 0.8, 0.3)
+		Sfx.play(self, "smack", -4.0, randf_range(1.2, 1.4))
+		if _viewmodel.visible:
+			_viewmodel.slash()

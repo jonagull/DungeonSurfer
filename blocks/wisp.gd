@@ -61,6 +61,8 @@ var _dive_t := 0.0
 var _dive_dir := Vector3.ZERO
 var _return_t := 0.0
 var _dive_cool := 0.0
+## Bats: hanging under the vault, wings wrapped, until you pass beneath.
+var hanging := false
 
 
 func _ready() -> void:
@@ -118,6 +120,18 @@ func _physics_process(delta: float) -> void:
 	if not _home_set:
 		home = global_position
 		_home_set = true
+	if hanging:
+		global_position = home
+		for w in _wings:
+			w.rotation.z = (1.0 if w.position.x < 0.0 else -1.0) * -1.3
+		var flat := Vector2(to.x, to.z).length()
+		if flat > 30.0:
+			return
+		# Drop off the ceiling and swirl down into your path.
+		hanging = false
+		home += Vector3.DOWN * 10.0
+		_return_t = 1.5
+		Sfx.play(self, "zap", -10.0, 2.4)
 	if kind == "imp" or kind == "wraith":
 		_cool -= delta
 		if _cool <= 0.0 and dist < 90.0:
