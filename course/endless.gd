@@ -176,21 +176,30 @@ func restart() -> void:
 
 
 ## main.gd hands the run stats over; they live on the courtyard wall. Each
-## line is "name|value": the halves go in the board's two columns.
+## line is "name|value": the halves go in the board's two columns. A line
+## "LAST RUNS|" starts the second section; the title line is drawn by the
+## board itself and skipped here.
 func show_stats(text: String) -> void:
 	_board_text = text
-	var names := get_node_or_null("Castle/RunBoard") as Label3D
-	var values := get_node_or_null("Castle/RunValues") as Label3D
-	if names == null or values == null:
+	var board := get_node_or_null("Castle/Board")
+	if board == null:
 		return
-	var left := PackedStringArray()
-	var right := PackedStringArray()
+	var cols := [PackedStringArray(), PackedStringArray(), PackedStringArray(), PackedStringArray()]
+	var section := 0
 	for line in text.split("\n"):
 		var parts := line.split("|")
-		left.append(parts[0])
-		right.append(parts[1] if parts.size() > 1 else "")
-	names.text = "\n".join(left)
-	values.text = "\n".join(right)
+		var name := parts[0]
+		var value := parts[1] if parts.size() > 1 else ""
+		if name == "HALL OF RUNS" or (name == "" and value == ""):
+			continue
+		if name == "LAST RUNS":
+			section = 2
+			continue
+		cols[section].append(name)
+		cols[section + 1].append(value)
+	for i in 4:
+		(board.get_child(i) as Label3D).text = "\n".join(cols[i])
+	(board.get_node("RunsTitle") as Label3D).visible = not cols[2].is_empty()
 
 
 ## The clock waits while you stand in the courtyard: a run begins when you
@@ -1844,31 +1853,7 @@ func _castle(px: float, top: float) -> void:
 	brief.position = Vector3(px, top + 5.2, -1.0)
 	castle.add_child(brief)
 	# The run board, on the wall to your left as you spawn (+X: you face +Z).
-	var plaque := MeshInstance3D.new()
-	var slab := BoxMesh.new()
-	slab.size = Vector3(0.4, 10.5, 16.5)
-	plaque.mesh = slab
-	plaque.material_override = _flat(Color(0.18, 0.12, 0.08))
-	plaque.position = Vector3(px + 9.85, top + 6.5, -16.0)
-	castle.add_child(plaque)
-	# Two columns: names on the left, values right-aligned on the right.
-	# Two columns: names from the left edge, values up to the right edge.
-	# Label3D anchors left-aligned text at its origin and right-aligned text
-	# ends there, so each column sits at its edge of the plaque. Its +X runs
-	# along +Z here.
-	for col: Array in [["RunBoard", HORIZONTAL_ALIGNMENT_LEFT, -7.4], ["RunValues", HORIZONTAL_ALIGNMENT_RIGHT, 7.4]]:
-		var board := Label3D.new()
-		board.name = col[0]
-		board.font_size = 44
-		board.outline_size = 10
-		board.pixel_size = 0.012
-		board.line_spacing = 6.0
-		board.modulate = Color(1.0, 0.88, 0.6)
-		board.horizontal_alignment = col[1]
-		board.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-		board.rotation.y = -PI * 0.5
-		board.position = Vector3(px + 9.6, top + 11.0, -16.0 + float(col[2]))
-		castle.add_child(board)
+	castle.add_child(_run_board(Vector3(px + 9.85, top, -16.0)))
 	show_stats(_board_text)
 
 
@@ -2380,3 +2365,90 @@ func _drawbridge(piece: Node3D) -> void:
 	# The chasm has no floor: drop in and you are back at the checkpoint.
 	_mark(piece, PackedVector2Array([Vector2(z, top), Vector2(_end_z, top)]))
 	piece.set_meta("line", PackedVector3Array([Vector3(cx, top, z), Vector3(cx, top, _end_z)]))
+
+
+const DISPLAY_FONT := preload("res://art/fonts/GrenzeGotisch.ttf")
+const MONO_FONT := preload("res://art/fonts/IBMPlexMono-Medium.ttf")
+
+
+## The Hall of Runs: a framed plaque with the title in blackletter, stats in
+## two aligned columns, then the last runs. `at` is the wall face, floor level.
+## The board faces -X (into the courtyard); a Label3D's +X runs along +Z here.
+## Children 0-3 are the four text columns show_stats() fills.
+func _run_board(at: Vector3) -> Node3D:
+	var board := Node3D.new()
+	board.name = "Board"
+	board.position = at
+	var w := 18.0
+	var h := 15.0
+	var base := 0.8
+	var gold := Color(0.95, 0.75, 0.35)
+	var title_font := FontVariation.new()
+	title_font.base_font = DISPLAY_FONT
+	title_font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
+	# Four text columns first, so show_stats can find them by index.
+	var stats_top := base + h - 3.3
+	var runs_top := base + 5.2
+	for col: Array in [[-1, stats_top, 52], [1, stats_top, 52], [-1, runs_top, 46], [1, runs_top, 46]]:
+		var l := _board_label(MONO_FONT, col[2], Color(1.0, 0.9, 0.72) if col[0] < 0 else gold)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if col[0] < 0 else HORIZONTAL_ALIGNMENT_RIGHT
+		l.position = Vector3(-0.3, col[1], col[0] * (w * 0.5 - 1.1))
+		board.add_child(l)
+	# Backing, then a gold frame proud of it.
+	var back := MeshInstance3D.new()
+	var slab := BoxMesh.new()
+	slab.size = Vector3(0.4, h, w)
+	back.mesh = slab
+	back.material_override = _flat(Color(0.10, 0.07, 0.05))
+	back.position = Vector3(0.0, base + h * 0.5, 0.0)
+	board.add_child(back)
+	var trim := _flat(gold.darkened(0.25))
+	for e: Array in [[Vector3(0, base + h, 0), Vector3(0.6, 0.35, w + 0.4)],
+			[Vector3(0, base, 0), Vector3(0.6, 0.35, w + 0.4)],
+			[Vector3(0, base + h * 0.5, -w * 0.5), Vector3(0.6, h, 0.35)],
+			[Vector3(0, base + h * 0.5, w * 0.5), Vector3(0.6, h, 0.35)],
+			[Vector3(-0.25, base + h - 2.6, 0), Vector3(0.1, 0.08, w - 2.0)],
+			[Vector3(-0.25, runs_top + 1.5, 0), Vector3(0.1, 0.08, w - 2.0)]]:
+		var bar := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = e[1]
+		bar.mesh = bm
+		bar.material_override = trim
+		bar.position = e[0]
+		board.add_child(bar)
+	var title := _board_label(title_font, 120, gold)
+	title.text = "Hall of Runs"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.position = Vector3(-0.3, base + h - 1.3, 0.0)
+	board.add_child(title)
+	var runs := _board_label(title_font, 80, gold)
+	runs.name = "RunsTitle"
+	runs.text = "Last Runs"
+	runs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	runs.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	runs.position = Vector3(-0.3, runs_top + 0.75, 0.0)
+	board.add_child(runs)
+	# A warm light on it, so it reads in the courtyard gloom.
+	var lamp := OmniLight3D.new()
+	lamp.light_color = Color(1.0, 0.8, 0.55)
+	lamp.light_energy = 1.6
+	lamp.omni_range = 16.0
+	lamp.position = Vector3(-6.0, base + h * 0.7, 0.0)
+	board.add_child(lamp)
+	return board
+
+
+func _board_label(font: Font, size: int, color: Color) -> Label3D:
+	var l := Label3D.new()
+	l.font = font
+	l.font_size = size
+	l.outline_size = 6
+	l.outline_modulate = Color(0, 0, 0, 0.7)
+	l.pixel_size = 0.01
+	l.line_spacing = 4.0
+	l.modulate = color
+	l.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	l.rotation.y = -PI * 0.5
+	l.shaded = false
+	return l
