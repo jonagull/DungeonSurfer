@@ -87,10 +87,13 @@ func _check_vendor() -> void:
 		await get_tree().physics_frame
 		Input.action_release("interact")
 		await get_tree().physics_frame
-		talked = box._panel.visible
-	print("  vendor: dialogue opened on E: %s" % str(talked))
+		var shop := get_tree().get_first_node_in_group("shop")
+		talked = box._panel.visible or (shop != null and shop.visible)
+		if shop != null and shop.visible:
+			shop.close()
+	print("  vendor: dialogue or shop opened on E: %s" % str(talked))
 	if not talked:
-		_failures.append("pressing E next to the vendor said nothing")
+		_failures.append("pressing E next to the vendor did nothing")
 
 
 ## Walking into a portal must actually change level.

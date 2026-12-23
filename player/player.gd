@@ -190,6 +190,7 @@ var weapon := "staff"
 var _zooming := false
 var _hit_fx := 0.0
 var _coins := 0
+var _coin_bonus := 0.0
 var _kills := 0
 var _run_start_z := 0.0
 var _distance := 0.0
@@ -737,7 +738,7 @@ func heal(amount: float) -> void:
 
 ## Max health after items: Glass Cannon takes 30 a stack, never below 20.
 func max_hp() -> float:
-	return maxf(max_health - 30.0 * item("glass_cannon"), 20.0)
+	return maxf(max_health + 15.0 * Profile.rank("vitality") - 30.0 * item("glass_cannon"), 20.0)
 
 
 ## Weapon fire-rate multiplier from items (Quick Cast, Momentum at speed).
@@ -1003,7 +1004,11 @@ func _noclip_move(delta: float) -> void:
 
 
 func collect_coin(value: int) -> void:
-	_coins += value
+	# Gold Sense (shop): +10% per rank, fractions carried to the next coin.
+	_coin_bonus += value * 0.1 * Profile.rank("gold_sense")
+	var extra := int(_coin_bonus)
+	_coin_bonus -= extra
+	_coins += value + extra
 
 
 ## How far along the course you are: z on a straight level, along the track

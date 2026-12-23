@@ -139,7 +139,8 @@ func _process(delta: float) -> void:
 		if _zone != was and _zone != "dungeon":
 			var announcer := get_tree().get_first_node_in_group("announcer")
 			if announcer != null:
-				announcer.announce(String(Zones.get_value(_zone, "name", "")).to_upper(),
+				var tier: int = course.depth_tier(player.global_position) if course.has_method("depth_tier") else 1
+				announcer.announce("DEPTH %d  -  %s" % [tier, String(Zones.get_value(_zone, "name", "")).to_upper()],
 					Zones.get_value(_zone, "light", Color.WHITE))
 	_ease_palette(delta)
 	_set_motes(Zones.get_value(_zone, "motes", ""))

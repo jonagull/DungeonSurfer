@@ -137,7 +137,7 @@ func _input(event: InputEvent) -> void:
 	if not is_open() or not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	var k: Key = (event as InputEventKey).physical_keycode
-	if k >= KEY_1 and k <= KEY_3:
+	if k >= KEY_1 and k <= KEY_4:
 		get_viewport().set_input_as_handled()
 		_pick(k - KEY_1)
 

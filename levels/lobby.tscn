@@ -146,6 +146,7 @@ material = SubResource("mat_trim")
 [node name="Vendor" parent="." instance=ExtResource("vendor_scn")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -38, 1.0648956, 19)
 vendor_name = "Grimwald the Unmoved"
+shop = true
 lines = PackedStringArray("So. Another one who thinks the castle can be surfed.", "The walls below are steeper than forty-five degrees. That is the only reason any of this works.", "Hold ONE strafe key. Sweep the mouse the same way. Never press forward in the air -- it caps you.", "Gold is worth more the faster you are moving when you take it. Kill on the move, not from a standstill.", "Through the north arch to practise. South, if you would rather find out the hard way.")
 
 [node name="PortalBasics" parent="." instance=ExtResource("portal_scn")]

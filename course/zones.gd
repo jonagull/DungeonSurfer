@@ -82,6 +82,18 @@ static func zone_index(count: int) -> int:
 	return maxi(count - 1, 0) / LENGTH
 
 
+## Depth tier of a piece: 1 in the opening Dungeon, +1 for every zone after.
+## The deeper, the tougher everything is.
+static func depth(count: int) -> int:
+	return zone_index(count) + 1
+
+
+## Hits a grunt (goblin, wisp, zone creature) takes at a depth: 1 at depth
+## 1-2, 2 at 3-4, 3 at 5-6 ... Weapons level up all run; enemies have to too.
+static func grunt_hp(depth_tier: int) -> int:
+	return maxi(1, (depth_tier + 1) / 2)
+
+
 ## How far into its zone a piece is, 0 .. LENGTH-1.
 static func step(count: int) -> int:
 	return maxi(count - 1, 0) % LENGTH

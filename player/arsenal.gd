@@ -98,12 +98,14 @@ func offers(rng: RandomNumberGenerator) -> Array[Dictionary]:
 			"desc": WEAPONS[id].desc if l == 0 else _next_desc(id, l + 1),
 			"color": WEAPON_COLOR})
 	for id: String in Items.ITEMS:
+		if not Items.unlocked(id):
+			continue
 		var it: Dictionary = Items.ITEMS[id]
 		pool.append({"kind": "item", "id": id, "name": it.name,
 			"tier": Items.RARITIES[it.rarity].label, "desc": it.desc,
 			"color": Items.color(id)})
 	var out: Array[Dictionary] = []
-	while out.size() < 3 and not pool.is_empty():
+	while out.size() < 3 + Profile.rank("extra_card") and not pool.is_empty():
 		# Weapons are the point of a level-up: weight them up so one is
 		# nearly always on offer.
 		var weights: Array[float] = []

@@ -54,7 +54,7 @@ func _physics_process(_delta: float) -> void:
 		if not at.is_empty():
 			if _next_z >= _next_elite:
 				_next_elite += elite_every
-				_pack(at, _next_z, "elite", 1)
+				_loot_goblin(_next_z)
 			elif _next_z > bomber_from and randf() < bomber_chance * minf(_next_z / 1500.0, 1.0):
 				_pack(at, _next_z, "bomber", randi_range(1, 2))
 			else:
@@ -84,14 +84,31 @@ func _zone_pack(at: Array, tz: float, level: Node, size: int) -> void:
 		_pack(at, tz, kind, maxi(1, size - 1))
 
 
+## A Loot Goblin, waiting ahead with his sack (blocks/loot_goblin.gd). He
+## bolts when you get close; catch him before he gets away.
+func _loot_goblin(tz: float) -> void:
+	var g := LootGoblin.new()
+	g.level = get_parent()
+	g.tz = tz
+	var level := get_parent()
+	var tier: int = level.depth_tier_at_z(tz) if level.has_method("depth_tier_at_z") else 1
+	g.hp = 6 + 2 * tier
+	g.speed = 30.0 + 3.0 * tier
+	g.set_meta("tz", tz)
+	add_child(g)
+
+
 ## A pack hung over the track: spread across it and a little along it, each
 ## patrolling across the track from its own spot, out of step with the rest.
 func _pack(at: Array, tz: float, kind: String, count: int) -> void:
 	var centre: Vector3 = at[0]
 	var across: Vector3 = at[1]
+	var level := get_parent()
+	var tier: int = level.depth_tier_at_z(tz) if level.has_method("depth_tier_at_z") else 1
 	for i in count:
 		var w: Wisp = WISP.new()
 		w.kind = kind
+		w.hp = maxi(w.hp, Zones.grunt_hp(tier))
 		w.axis = across
 		w.patrol_range = randf_range(10.0, 20.0)
 		w.patrol_speed = randf_range(0.6, 1.2)

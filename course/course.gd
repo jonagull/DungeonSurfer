@@ -41,6 +41,13 @@ func _ready() -> void:
 
 ## Below this height at z the player has fallen off. -INF when the level does
 ## not define one, and the player falls back to its air timer.
+## Depth tier at p (course/zones.gd). Hand-built levels are depth 1.
+func depth_tier(p: Vector3) -> int:
+	if _level != null and _level.has_method("depth_tier"):
+		return _level.depth_tier(p)
+	return 1
+
+
 ## Zone at p (course/zones.gd). Hand-built levels are all "dungeon".
 func zone_at(p: Vector3) -> String:
 	if _level != null and _level.has_method("zone_at"):

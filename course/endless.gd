@@ -349,6 +349,8 @@ func _extend(to_z: float, budget := 1 << 30) -> void:
 			_wave(piece, d)
 		if _zone == "crypt":
 			_raise_dead(piece)
+		piece.set_meta("depth", Zones.depth(_count))
+		_toughen(piece, Zones.grunt_hp(Zones.depth(_count)))
 		piece.set_meta("end_z", _end_z)
 		_pieces.append(piece)
 		_cull(piece)
@@ -1983,6 +1985,22 @@ func _pad_color(y: float, top: Color, deep: Color) -> Color:
 	return Zones.get_value(_zone, "pad", top.lerp(deep, depth_at(y)))
 
 
+## Depth tier at a track-space z (course/zones.gd), without moving the cursor.
+func depth_tier_at_z(tz: float) -> int:
+	for piece in _pieces:
+		if float(piece.get_meta("end_z", INF)) >= tz:
+			return piece.get_meta("depth", 1)
+	return Zones.depth(_count)
+
+
+## Depth tier where p is.
+func depth_tier(p: Vector3) -> int:
+	if _pieces.is_empty():
+		return 1
+	track_z(p)
+	return _pieces[_cur].get_meta("depth", 1)
+
+
 ## Zone at a track-space z, without moving the player's piece cursor.
 func zone_at_z(tz: float) -> String:
 	for piece in _pieces:
@@ -2493,3 +2511,14 @@ func _board_label(font: Font, size: int, color: Color) -> Label3D:
 	l.rotation.y = -PI * 0.5
 	l.shaded = false
 	return l
+
+
+## Deeper goblins take more hits (Zones.grunt_hp). Bosses set their own.
+func _toughen(piece: Node3D, hp: int) -> void:
+	if hp <= 1:
+		return
+	for g in piece.find_children("*", "GoblinArcher", true, false):
+		var goblin := g as GoblinArcher
+		if goblin.boss_name == "":
+			goblin.health = hp
+			goblin._max_health = hp

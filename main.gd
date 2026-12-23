@@ -98,11 +98,15 @@ func _ready() -> void:
 	perf.name = "Perf"
 	perf.player = _player
 	add_child(perf)
+	var shop := Shop.new()
+	shop.name = "Shop"
+	add_child(shop)
 	var menu := preload("res://ui/menu.gd").new()
 	menu.name = "Menu"
 	menu.course = _course
 	menu.main = self
 	add_child(menu)
+	Profile.load_profile()
 	_load_bests()
 	# Course built its checkpoints during its own _ready, so this is safe here.
 	_start_run()
@@ -144,6 +148,7 @@ func _start_run() -> void:
 	_player.respawn(0)
 	_bank_kills()
 	_player.reset_score()
+	_apply_loadout()
 	_run_time = 0.0
 	_running = true
 	_clock_on = false
@@ -215,9 +220,22 @@ func _key() -> String:
 	return _course.map_name()
 
 
-## Adds this run's kills to the lifetime count (before they are reset).
+## Adds this run's kills to the lifetime count and its gold to the bank
+## (player/profile.gd), before they are reset.
 func _bank_kills() -> void:
 	_lifetime += _player.get_kills()
+	Profile.bank(_player.get_coins())
+
+
+## An Endless run starts with your relic loadout, and Head Start's weapon.
+func _apply_loadout() -> void:
+	if _course.map_name() != "Endless":
+		return
+	for id: String in Profile.loadout:
+		_player.inventory().add(id)
+	if Profile.rank("head_start") > 0:
+		var ids := Arsenal.WEAPONS.keys()
+		_player.arsenal().take({"kind": "weapon", "id": ids[randi() % ids.size()]})
 
 
 ## Quitting (window, menu or console) banks the run so far.

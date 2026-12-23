@@ -54,6 +54,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func open() -> void:
 	visible = true
+	if _bank != null:
+		_bank.text = "%d gold banked  --  spend it with Grimwald in the Lobby" % Profile.gold
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -88,7 +90,7 @@ func _build() -> void:
 	add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.theme = _theme()
+	panel.theme = UiTheme.make()
 	center.add_child(panel)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -109,10 +111,7 @@ func _build() -> void:
 	var title := Label.new()
 	title.text = "Mage Surfers"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var title_font := FontVariation.new()
-	title_font.base_font = preload("res://art/fonts/GrenzeGotisch.ttf")
-	title_font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
-	title.add_theme_font_override("font", title_font)
+	title.add_theme_font_override("font", UiTheme.title_font())
 	title.add_theme_font_size_override("font_size", 64)
 	title.add_theme_color_override("font_color", GOLD)
 	box.add_child(title)
@@ -122,13 +121,17 @@ func _build() -> void:
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.modulate.a = 0.6
 	box.add_child(hint)
+	_bank = Label.new()
+	_bank.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bank.add_theme_color_override("font_color", GOLD)
+	box.add_child(_bank)
 	box.add_child(_gap(6))
 
 	var play := _add_button(box, "PLAY", _play_endless.bind(true))
 	play.add_theme_font_size_override("font_size", 30)
 	play.custom_minimum_size.y = 64
-	play.add_theme_stylebox_override("normal", _style(GOLD.darkened(0.55), GOLD))
-	play.add_theme_stylebox_override("hover", _style(GOLD.darkened(0.35), GOLD.lightened(0.3)))
+	play.add_theme_stylebox_override("normal", UiTheme.style(GOLD.darkened(0.55), GOLD))
+	play.add_theme_stylebox_override("hover", UiTheme.style(GOLD.darkened(0.35), GOLD.lightened(0.3)))
 	play_button = play
 
 	# Everything else lives under Settings, folded away.
@@ -184,38 +187,11 @@ func _build() -> void:
 	box.add_child(controls)
 
 
-const GOLD := Color(0.95, 0.75, 0.35)
+const GOLD := UiTheme.GOLD
 var play_button: Button
+var _bank: Label
 var _box: VBoxContainer
 var _scroll: ScrollContainer
-
-
-## One look for the whole menu: a dark panel with a gold edge, flat buttons
-## that warm up on hover.
-func _theme() -> Theme:
-	var t := Theme.new()
-	t.set_stylebox("panel", "PanelContainer", _style(Color(0.08, 0.06, 0.05, 0.96), GOLD.darkened(0.3), 28))
-	t.set_stylebox("normal", "Button", _style(Color(0.16, 0.12, 0.10), Color(0.35, 0.28, 0.2)))
-	t.set_stylebox("hover", "Button", _style(Color(0.24, 0.17, 0.12), GOLD.darkened(0.2)))
-	t.set_stylebox("pressed", "Button", _style(Color(0.30, 0.21, 0.13), GOLD))
-	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	t.set_font_size("font_size", "Button", 18)
-	t.set_font_size("font_size", "Label", 16)
-	t.set_font_size("font_size", "CheckButton", 16)
-	t.set_color("font_color", "Label", Color(0.95, 0.9, 0.82))
-	t.set_color("font_color", "Button", Color(0.95, 0.9, 0.82))
-	t.set_color("font_hover_color", "Button", Color(1.0, 0.92, 0.75))
-	return t
-
-
-func _style(fill: Color, edge: Color, pad := 10) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = fill
-	sb.border_color = edge
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(6)
-	sb.set_content_margin_all(pad)
-	return sb
 
 
 func _gap(h: float) -> Control:

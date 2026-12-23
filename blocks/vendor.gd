@@ -14,6 +14,9 @@ class_name Vendor
 @export_multiline var lines: PackedStringArray = []
 
 @export var interact_range := 7.0
+## Opens Grimwald's shop (ui/shop.gd) instead of talking. His lines become
+## the quip at the top of it.
+@export var shop := false
 ## Turns to face the player when they are close.
 @export var face_player := true
 
@@ -54,12 +57,18 @@ func _process(delta: float) -> void:
 	if box == null:
 		return
 	if _line < 0:
-		box.show_prompt("%s  --  press E" % vendor_name)
+		box.show_prompt("%s  --  press E to %s" % [vendor_name, "trade" if shop else "talk"])
 	if Input.is_action_just_pressed("interact"):
 		_advance()
 
 
 func _advance() -> void:
+	if shop:
+		var s := get_tree().get_first_node_in_group("shop")
+		if s != null:
+			s.lines = lines
+			s.open()
+			return
 	_line += 1
 	var box := _dialogue()
 	if box == null:
